@@ -20,7 +20,9 @@ if xcrun --find xctest >/dev/null 2>&1; then
   CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/ModuleCache" \
   SWIFTPM_MODULECACHE_OVERRIDE="$BUILD_ROOT/ModuleCache" \
   xcrun swift test --disable-sandbox --scratch-path "$BUILD_ROOT"
-else
+fi
+
+run_cli_tests() {
   mkdir -p "$BUILD_ROOT/CoreModule"
   xcrun swiftc \
     -target "$(uname -m)-apple-macos14.0" \
@@ -202,7 +204,9 @@ else
     "$PROJECT_DIR/Tests/Milestone6AccessibilityCLITests/main.swift" \
     -o "$BUILD_ROOT/Milestone6AccessibilityCLITests"
   "$BUILD_ROOT/Milestone6AccessibilityCLITests"
-fi
+}
+
+run_cli_tests
 
 INFO_PLIST="$PROJECT_DIR/Resources/Info.plist"
 [[ "$(plutil -extract CFBundleDocumentTypes.0.CFBundleTypeRole raw "$INFO_PLIST")" == "Viewer" ]]

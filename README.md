@@ -228,8 +228,9 @@ The suite covers:
   bounds; and
 - deterministic Launch Services document-type checks.
 
-When Xcode provides `xctest`, the project uses SwiftPM/XCTest. The test script
-also supports a Command Line Tools environment through equivalent CLI suites.
+The test script always runs the CLI suites, including AppKit, ImageIO, and
+Finder-action integration tests. When Xcode provides `xctest`, it also runs the
+SwiftPM/XCTest unit suite.
 
 ## Performance Philosophy
 
