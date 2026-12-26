@@ -14,7 +14,8 @@ struct ThumbnailControllerMetrics: Sendable, Equatable {
 }
 
 actor ThumbnailController {
-    private let cache: ThumbnailCache
+    private var cache: ThumbnailCache
+    private let cacheCostLimit: Int
     private let scheduler: ThumbnailScheduler
     private var session: UInt64 = 0
     private var generated = 0
@@ -26,6 +27,7 @@ actor ThumbnailController {
         cacheCostLimit: Int = 64 * 1_024 * 1_024,
         concurrencyLimit: Int = 3
     ) {
+        self.cacheCostLimit = cacheCostLimit
         cache = ThumbnailCache(costLimit: cacheCostLimit)
         scheduler = ThumbnailScheduler(
             loader: loader,
@@ -34,9 +36,12 @@ actor ThumbnailController {
     }
 
     func beginFolderSession() async -> UInt64 {
+        guard !Task.isCancelled else { return session }
         session &+= 1
+        let newSession = session
+        cache = ThumbnailCache(costLimit: cacheCostLimit)
         await scheduler.cancelAll()
-        return session
+        return newSession
     }
 
     func thumbnail(
@@ -44,16 +49,10 @@ actor ThumbnailController {
         priority: ThumbnailRequestPriority,
         session requestedSession: UInt64
     ) async throws -> ThumbnailPayload {
-        guard requestedSession == session else {
-            staleResults += 1
-            throw CancellationError()
-        }
+        try requireCurrentSession(requestedSession)
+        let cache = self.cache
 
         if let cached = await cache.value(for: key) {
-            guard requestedSession == session, !Task.isCancelled else {
-                staleResults += 1
-                throw CancellationError()
-            }
             let cacheSnapshot = await cache.snapshot()
             await MainActor.run {
                 Diagnostics.recordThumbnailCache(
@@ -61,6 +60,7 @@ actor ThumbnailController {
                     snapshot: cacheSnapshot
                 )
             }
+            try requireCurrentSession(requestedSession)
             return cached
         }
 
@@ -68,10 +68,7 @@ actor ThumbnailController {
         await MainActor.run {
             Diagnostics.recordThumbnailCache(hit: false, snapshot: cacheSnapshot)
         }
-        guard requestedSession == session, !Task.isCancelled else {
-            staleResults += 1
-            throw CancellationError()
-        }
+        try requireCurrentSession(requestedSession)
 
         let clock = ContinuousClock()
         let started = clock.now
@@ -80,10 +77,7 @@ actor ThumbnailController {
                 for: key,
                 priority: priority
             )
-            guard requestedSession == session, !Task.isCancelled else {
-                staleResults += 1
-                throw CancellationError()
-            }
+            try requireCurrentSession(requestedSession)
             let elapsed = started.duration(to: clock.now)
             generated += 1
             totalGenerationSeconds += elapsed.seconds
@@ -101,6 +95,7 @@ actor ThumbnailController {
                     averageSeconds: averageSeconds
                 )
             }
+            try requireCurrentSession(requestedSession)
             return payload
         } catch is CancellationError {
             let schedulerSnapshot = await scheduler.snapshot()
@@ -119,11 +114,11 @@ actor ThumbnailController {
     }
 
     func cancelAll() async {
-        session &+= 1
-        await scheduler.cancelAll()
+        _ = await beginFolderSession()
     }
 
     func evict(url: URL) async {
+        let cache = self.cache
         await scheduler.cancel(url: url)
         let removed = await cache.remove(url: url)
         await MainActor.run {
@@ -132,8 +127,16 @@ actor ThumbnailController {
     }
 
     func handleMemoryPressure() async {
+        let cache = self.cache
         await scheduler.cancelAll()
         await cache.removeAll()
+    }
+
+    private func requireCurrentSession(_ requestedSession: UInt64) throws {
+        guard requestedSession == session, !Task.isCancelled else {
+            staleResults += 1
+            throw CancellationError()
+        }
     }
 
     func metrics() async -> ThumbnailControllerMetrics {

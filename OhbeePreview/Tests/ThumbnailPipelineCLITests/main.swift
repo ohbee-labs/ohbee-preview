@@ -355,6 +355,21 @@ enum ThumbnailPipelineCLITests {
             "Memory pressure did not purge thumbnail cache"
         )
 
+        let originalThumbnail = try await controller.thumbnail(
+            for: keyB, priority: .visible, session: secondSession
+        )
+        let reopenedSession = await controller.beginFolderSession()
+        let reopenedThumbnail = try await controller.thumbnail(
+            for: keyB, priority: .visible, session: reopenedSession
+        )
+        try expect(originalThumbnail !== reopenedThumbnail, "Reopening a path reused a previous session's thumbnail")
+        let obsoleteBegin = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await controller.beginFolderSession()
+        }
+        let latestSession = await obsoleteBegin.value
+        try expect(latestSession == reopenedSession, "An obsolete folder request replaced the current session")
+
         let fixtureDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(
@@ -522,6 +537,6 @@ enum ThumbnailPipelineCLITests {
                 + "cacheCost=\(imageIOMetrics.cache.cost)"
         )
 
-        print("PASS: 39 thumbnail pipeline checks")
+        print("PASS: 41 thumbnail pipeline checks")
     }
 }

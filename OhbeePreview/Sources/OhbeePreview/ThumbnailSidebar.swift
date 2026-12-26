@@ -41,11 +41,10 @@ final class ThumbnailSidebarModel: ObservableObject {
 
     func stop() {
         sessionTask?.cancel()
-        sessionTask = nil
         cancelPrefetch()
         visibleIndices.removeAll()
         session = 0
-        Task { await controller.cancelAll() }
+        sessionTask = Task { [controller] in await controller.cancelAll() }
     }
 
     func evict(url: URL) {
