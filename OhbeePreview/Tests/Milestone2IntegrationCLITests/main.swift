@@ -107,12 +107,13 @@ enum Milestone2IntegrationCLITests {
             model.thumbnailEntries.map(\.url) == [image1, image2, corrupt].map(\.standardizedFileURL),
             "Thumbnail entries did not mirror natural navigation order"
         )
-        model.selectThumbnail(model.thumbnailEntries[1])
+        model.selectThumbnail(model.thumbnailEntries[1], at: 1)
         try await waitUntil("thumbnail selection") {
             model.displayedImage?.sourceURL == image2.standardizedFileURL
                 && model.selectedThumbnailURL == image2.standardizedFileURL
         }
-        model.selectThumbnail(model.thumbnailEntries[0])
+        // Simulate a stale row index after the list changed.
+        model.selectThumbnail(model.thumbnailEntries[0], at: 1)
         try await waitUntil("thumbnail return selection") {
             model.displayedImage?.sourceURL == image1.standardizedFileURL
                 && model.selectedThumbnailURL == image1.standardizedFileURL

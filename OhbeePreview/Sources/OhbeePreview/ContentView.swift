@@ -21,7 +21,9 @@ struct ContentView: View {
                         selectedURL: model.selectedThumbnailURL,
                         folderGeneration: model.folderGeneration,
                         eviction: model.thumbnailEviction,
-                        onSelect: model.selectThumbnail,
+                        onSelect: { model.selectThumbnail($0, at: $1) },
+                        onPrevious: model.navigatePrevious,
+                        onNext: model.navigateNext,
                         focus: $focusedArea,
                         reduceMotion: reduceMotion
                     )

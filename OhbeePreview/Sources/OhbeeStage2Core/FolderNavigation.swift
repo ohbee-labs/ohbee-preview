@@ -74,6 +74,12 @@ public struct NavigationSnapshot: Sendable, Equatable {
         guard let index = entries.firstIndex(where: { $0.url == normalized }) else {
             return nil
         }
+        return select(at: index)
+    }
+
+    @discardableResult
+    public mutating func select(at index: Int) -> NavigationEntry? {
+        guard entries.indices.contains(index) else { return nil }
         currentIndex = index
         return current
     }

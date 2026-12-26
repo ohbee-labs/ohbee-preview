@@ -193,7 +193,9 @@ struct ThumbnailSidebar: View {
     let selectedURL: URL?
     let folderGeneration: UInt64
     let eviction: ThumbnailEvictionRequest?
-    let onSelect: (NavigationEntry) -> Void
+    let onSelect: (NavigationEntry, Int) -> Void
+    let onPrevious: () -> Void
+    let onNext: () -> Void
     let focus: FocusState<ViewerFocusTarget?>.Binding
     let reduceMotion: Bool
 
@@ -220,7 +222,7 @@ struct ThumbnailSidebar: View {
                                 controller: model.controller,
                                 session: model.session,
                                 maximumPixelSize: maximumPixelSize,
-                                onSelect: { onSelect(entry) },
+                                onSelect: { onSelect(entry, index) },
                                 onVisibilityChange: { visible in
                                     model.rowVisibilityChanged(
                                         index: index,
@@ -284,23 +286,11 @@ struct ThumbnailSidebar: View {
     }
 
     private func moveSelection(_ direction: MoveCommandDirection) {
-        guard
-            !entries.isEmpty,
-            let selectedURL,
-            let index = entries.firstIndex(where: { $0.url == selectedURL })
-        else { return }
-
-        let target: Int
         switch direction {
-        case .up:
-            target = max(entries.startIndex, index - 1)
-        case .down:
-            target = min(entries.index(before: entries.endIndex), index + 1)
-        default:
-            return
+        case .up: onPrevious()
+        case .down: onNext()
+        default: break
         }
-        guard target != index else { return }
-        onSelect(entries[target])
     }
 
     private func scrollToSelection(

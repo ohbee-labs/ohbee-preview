@@ -166,10 +166,16 @@ final class AppModel: ObservableObject {
         navigate(previous: false)
     }
 
-    func selectThumbnail(_ entry: NavigationEntry) {
-        guard var snapshot = navigationSnapshot else { return }
-        guard snapshot.current.url != entry.url else { return }
-        guard let target = snapshot.select(url: entry.url) else { return }
+    func selectThumbnail(_ entry: NavigationEntry, at index: Int? = nil) {
+        guard var snapshot = navigationSnapshot, snapshot.current.url != entry.url else { return }
+        let target: NavigationEntry?
+        if let index, snapshot.entries.indices.contains(index), snapshot.entries[index].url == entry.url {
+            target = snapshot.select(at: index)
+        } else {
+            // A row event can still carry its previous index after Trash.
+            target = snapshot.select(url: entry.url)
+        }
+        guard let target else { return }
         navigationSnapshot = snapshot
         navigate(to: target)
     }
