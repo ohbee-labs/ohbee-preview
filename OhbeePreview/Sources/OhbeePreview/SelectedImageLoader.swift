@@ -4,6 +4,33 @@ import Foundation
 import ImageIO
 import OhbeeStage2Core
 
+enum ImageSourcePolicy {
+    static let gifType = "com.compuserve.gif"
+    private static let supportedTypes: Set<String> = [
+        "public.jpeg", "public.png", "public.heic", "public.heif",
+        gifType, "public.tiff"
+    ]
+
+    static func isRegularLocalFile(_ url: URL) throws -> Bool {
+        guard url.isFileURL else { return false }
+        // Explicit opens may arrive through a symlink. Check the target's
+        // current type without reusing metadata cached by folder discovery.
+        var metadata = stat()
+        guard stat(url.path, &metadata) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        return metadata.st_mode & S_IFMT == S_IFREG
+    }
+
+    static func recognizedType(of source: CGImageSource) -> String? {
+        CGImageSourceGetType(source) as String?
+    }
+
+    static func supports(type: String) -> Bool {
+        supportedTypes.contains(type)
+    }
+}
+
 struct LoadedSelectedImage: @unchecked Sendable {
     let image: NSImage
     let fileIdentity: Data?
@@ -102,6 +129,9 @@ actor SelectedImageLoader {
                 throw SelectedImageLoadError.permissionDenied
             }
             do {
+                guard try ImageSourcePolicy.isRegularLocalFile(url) else {
+                    throw SelectedImageLoadError.unreadable
+                }
                 let handle = try FileHandle(forReadingFrom: url)
                 try? handle.close()
             } catch {
@@ -121,6 +151,12 @@ actor SelectedImageLoader {
             else {
                 throw SelectedImageLoadError.decodeFailed
             }
+            guard let type = ImageSourcePolicy.recognizedType(of: source) else {
+                throw SelectedImageLoadError.decodeFailed
+            }
+            guard ImageSourcePolicy.supports(type: type) else {
+                throw SelectedImageLoadError.unsupported
+            }
             if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
                 as? [CFString: Any],
                let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
@@ -128,7 +164,7 @@ actor SelectedImageLoader {
                !StaticImageResourcePolicy.accepts(width: width, height: height) {
                 throw SelectedImageLoadError.resourceExcessive
             }
-            if url.pathExtension.lowercased() == "gif" {
+            if type == ImageSourcePolicy.gifType {
                 let frameCount = CGImageSourceGetCount(source)
                 guard frameCount <= 10_000 else {
                     throw SelectedImageLoadError.resourceExcessive

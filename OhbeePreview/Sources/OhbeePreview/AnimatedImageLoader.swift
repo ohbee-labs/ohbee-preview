@@ -67,9 +67,16 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
                 if didStart { url.stopAccessingSecurityScopedResource() }
             }
             try Task.checkCancellation()
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            guard
+                (try? ImageSourcePolicy.isRegularLocalFile(url)) == true,
+                let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+            else {
                 throw AnimatedImageError.unreadable
             }
+            guard let type = ImageSourcePolicy.recognizedType(of: source) else {
+                throw AnimatedImageError.corrupt
+            }
+            guard type == ImageSourcePolicy.gifType else { return .notGIF }
             let count = CGImageSourceGetCount(source)
             guard count > 0 else { throw AnimatedImageError.corrupt }
             guard count > 1 else { return .singleFrameGIF }
@@ -150,7 +157,9 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
                 if didStart { url.stopAccessingSecurityScopedResource() }
             }
             guard
+                (try? ImageSourcePolicy.isRegularLocalFile(url)) == true,
                 let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                ImageSourcePolicy.recognizedType(of: source) == ImageSourcePolicy.gifType,
                 CGImageSourceGetCount(source) > index
             else {
                 throw AnimatedImageError.frameDecodeFailed

@@ -43,11 +43,20 @@ struct ImageIOThumbnailLoader: ThumbnailLoading {
         // ImageIO in that task so cancellation identity is preserved; a
         // detached decode would continue after its row or folder was cancelled.
         try Task.checkCancellation()
-        guard let source = CGImageSourceCreateWithURL(
-            url as CFURL,
-            [kCGImageSourceShouldCache: false] as CFDictionary
-        ) else {
+        guard
+            (try? ImageSourcePolicy.isRegularLocalFile(url)) == true,
+            let source = CGImageSourceCreateWithURL(
+                url as CFURL,
+                [kCGImageSourceShouldCache: false] as CFDictionary
+            )
+        else {
             throw ThumbnailLoadError.sourceUnavailable
+        }
+        guard
+            let type = ImageSourcePolicy.recognizedType(of: source),
+            ImageSourcePolicy.supports(type: type)
+        else {
+            throw ThumbnailLoadError.generationFailed
         }
 
         try Task.checkCancellation()

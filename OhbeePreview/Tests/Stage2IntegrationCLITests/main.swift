@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ImageIO
 import OhbeeStage2Core
@@ -210,6 +211,19 @@ enum Stage2IntegrationCLITests {
             )
         }
 
+        let disguisedBMP = root.appendingPathComponent("disguised.png")
+        try makeImage(at: disguisedBMP, type: .bmp)
+        try await expectLoadError(.unsupported, url: disguisedBMP)
+        let linkedImage = root.appendingPathComponent("linked.png")
+        try FileManager.default.createSymbolicLink(at: linkedImage, withDestinationURL: image1)
+        _ = try await SelectedImageLoader.load(url: linkedImage)
+        let pipe = root.appendingPathComponent("pipe.png")
+        try expect(mkfifo(pipe.path, 0o600) == 0, "Could not create FIFO fixture")
+        try await expectLoadError(.unreadable, url: pipe)
+        if let remoteURL = URL(string: "https://example.invalid/image.png") {
+            try await expectLoadError(.unsupported, url: remoteURL)
+        }
+
         let corrupt = root.appendingPathComponent("corrupt.png")
         try Data("not image data".utf8).write(to: corrupt)
         try await expectLoadError(.decodeFailed, url: corrupt)
@@ -314,6 +328,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 18 Folder Navigation MVP and static-resource checks")
+        print("PASS: 22 Folder Navigation MVP and static-resource checks")
     }
 }

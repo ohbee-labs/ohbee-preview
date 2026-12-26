@@ -98,6 +98,18 @@ release limitations. APNG, animated WebP, video, and Live Photos are unsupported
 | GIF | `.gif` (animated on the current development branch; first-frame-only in v1.0.2) |
 | TIFF | `.tif`, `.tiff` |
 
+### Security updates
+
+Ohbee uses macOS ImageIO for image decoding. Install the latest macOS security
+update available for your Mac before opening images from untrusted sources.
+Apple has shipped ImageIO fixes for image-triggered crashes and memory issues,
+including CVE-2026-28977 and CVE-2026-28990 in macOS Sonoma 14.8.7 and
+CVE-2026-132442 and CVE-2026-113882 in macOS Golden Gate 27.3.
+
+[Apple security releases](https://support.apple.com/en-us/100100) ·
+[Sonoma 14.8.7 advisory](https://support.apple.com/en-us/127117) ·
+[Golden Gate 27.3 advisory](https://support.apple.com/en-us/150143)
+
 ## Keyboard Shortcuts
 
 | Action | Shortcut |

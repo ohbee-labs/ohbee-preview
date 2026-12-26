@@ -6,7 +6,7 @@ public enum SupportedImageFormat {
     ]
 
     public static func supports(_ url: URL) -> Bool {
-        fileExtensions.contains(url.pathExtension.lowercased())
+        url.isFileURL && fileExtensions.contains(url.pathExtension.lowercased())
     }
 }
 
