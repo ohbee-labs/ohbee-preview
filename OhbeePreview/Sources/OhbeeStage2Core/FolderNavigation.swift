@@ -22,16 +22,7 @@ public struct NavigationSnapshot: Sendable, Equatable {
     public private(set) var currentIndex: Int
 
     public init?(entries: [NavigationEntry], selectedURL: URL, selectedIdentity: Data? = nil) {
-        let normalizedSelection = selectedURL.standardizedFileURL
-        guard let index = entries.firstIndex(where: { entry in
-            if entry.url == normalizedSelection {
-                return true
-            }
-            guard let selectedIdentity, let entryIdentity = entry.fileIdentity else {
-                return false
-            }
-            return selectedIdentity == entryIdentity
-        }) else {
+        guard let index = Self.index(of: selectedURL, fileIdentity: selectedIdentity, in: entries) else {
             return nil
         }
         self.entries = entries
@@ -89,14 +80,7 @@ public struct NavigationSnapshot: Sendable, Equatable {
         url: URL,
         fileIdentity: Data? = nil
     ) -> Removal? {
-        let normalized = url.standardizedFileURL
-        guard let removedIndex = entries.firstIndex(where: { entry in
-            if entry.url == normalized { return true }
-            guard let fileIdentity, let entryIdentity = entry.fileIdentity else {
-                return false
-            }
-            return fileIdentity == entryIdentity
-        }) else { return nil }
+        guard let removedIndex = Self.index(of: url, fileIdentity: fileIdentity, in: entries) else { return nil }
 
         let removedWasCurrent = removedIndex == currentIndex
         var remaining = entries
@@ -121,6 +105,18 @@ public struct NavigationSnapshot: Sendable, Equatable {
             selectedEntry: remaining[selectedIndex],
             remainingEntries: remaining
         )
+    }
+
+    private static func index(of url: URL, fileIdentity: Data?, in entries: [NavigationEntry]) -> Int? {
+        let normalizedURL = url.standardizedFileURL
+        var identityMatch: Int?
+        for (index, entry) in entries.enumerated() {
+            if entry.url == normalizedURL { return index }
+            if identityMatch == nil, let fileIdentity, entry.fileIdentity == fileIdentity {
+                identityMatch = index
+            }
+        }
+        return identityMatch
     }
 }
 

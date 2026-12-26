@@ -85,6 +85,27 @@ final class FolderNavigationTests: XCTestCase {
         )
     }
 
+    func testExactURLTakesPrecedenceOverSharedIdentity() throws {
+        let identity = Data([1])
+        let entries = ["original.jpg", "linked.jpg"].map {
+            NavigationEntry(
+                url: URL(fileURLWithPath: "/tmp/\($0)"),
+                filename: $0,
+                fileIdentity: identity
+            )
+        }
+        let snapshot = try XCTUnwrap(
+            NavigationSnapshot(entries: entries, selectedURL: entries[1].url, selectedIdentity: identity)
+        )
+        XCTAssertEqual(snapshot.current, entries[1])
+        let removal = try XCTUnwrap(snapshot.removing(url: entries[1].url, fileIdentity: identity))
+        XCTAssertTrue(removal.removedWasCurrent)
+        XCTAssertEqual(removal.remainingEntries, [entries[0]])
+        let renamedURL = URL(fileURLWithPath: "/tmp/renamed.jpg")
+        let fallback = NavigationSnapshot(entries: [entries[0]], selectedURL: renamedURL, selectedIdentity: identity)
+        XCTAssertEqual(fallback?.current, entries[0])
+    }
+
     func testRemovalUsesNextThenPreviousAndKeepsNoncurrentSelection() throws {
         let entries = ["1.jpg", "2.jpg", "3.jpg"].map {
             NavigationEntry(

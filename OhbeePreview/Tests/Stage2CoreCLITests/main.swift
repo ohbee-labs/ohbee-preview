@@ -155,6 +155,14 @@ private func testFolderNavigation() async throws {
         selectedURL: root.appendingPathComponent("missing.jpg")
     )
     try expect(unmatched == nil, "Unmatched image created a folder session")
+
+    let earlierLink = root.appendingPathComponent("image0.jpg")
+    try FileManager.default.linkItem(at: selected, to: earlierLink)
+    let linkedDiscovery = try await FolderNavigationService.discover(
+        folderURL: root,
+        selectedURL: selected
+    )
+    try expect(linkedDiscovery.snapshot?.current.url == selected, "A hard link replaced the exact selection")
 }
 
 private func testViewportGeometry() throws {
@@ -339,7 +347,7 @@ enum Stage2CoreCLITests {
         try await testFolderNavigation()
         try await testDelayedLatestRequestWins()
         try testViewportGeometry()
-        print("PASS: 23 Folder Navigation and thumbnail-selection core checks")
+        print("PASS: 24 Folder Navigation and thumbnail-selection core checks")
         print("PASS: 17 Image Inspection Controls geometry checks")
     }
 }
