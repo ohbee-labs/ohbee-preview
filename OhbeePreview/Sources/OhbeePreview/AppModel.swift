@@ -38,7 +38,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var thumbnailEviction: ThumbnailEvictionRequest?
     @Published private(set) var isFinderActionPending = false
 
-    private let requestCoordinator = OpenRequestCoordinator()
+    private var decodeGeneration: UInt64 = 0
     private let folderAccess = FolderAccessController()
     private let finderActions: FinderActionController
     private var currentURL: URL?
@@ -462,10 +462,10 @@ final class AppModel: ObservableObject {
 
     private func startDecode(url: URL, sessionID: UUID, isNavigation: Bool) {
         decodeTask?.cancel()
-        decodeTask = Task { [weak self] in
-            guard let self else { return }
-            let request = await requestCoordinator.begin(url: url)
-            guard currentSessionID == sessionID, currentURL == url else { return }
+        decodeGeneration &+= 1
+        let request = OpenRequest(generation: decodeGeneration, url: url)
+        decodeTask = Task(priority: .userInitiated) { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             Diagnostics.logReceivedURL(url, generation: request.generation)
 
             let state = Diagnostics.navigationSignposter.beginInterval(
@@ -492,7 +492,7 @@ final class AppModel: ObservableObject {
             guard
                 currentSessionID == sessionID,
                 currentURL == url,
-                await requestCoordinator.isCurrent(request),
+                decodeGeneration == request.generation,
                 !Task.isCancelled
             else {
                 Diagnostics.recordStaleResult()
@@ -524,7 +524,7 @@ final class AppModel: ObservableObject {
             guard
                 currentSessionID == sessionID,
                 currentURL == url,
-                await requestCoordinator.isCurrent(request),
+                decodeGeneration == request.generation,
                 !Task.isCancelled
             else {
                 Diagnostics.recordStaleResult()

@@ -167,6 +167,17 @@ enum Stage2IntegrationCLITests {
             )
         }
 
+        let cancelledDecode = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await SelectedImageLoader.load(url: image2)
+        }
+        do {
+            _ = try await cancelledDecode.value
+            throw IntegrationTestFailure.expectation("Cancelled selected image still decoded")
+        } catch is CancellationError {
+            // Cancellation must reach the decoder itself.
+        }
+
         let initiallyLoaded = try await displayTask.value
         let selectedImageDuration = displayStart.duration(to: clock.now)
         try expect(
@@ -303,6 +314,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 17 Folder Navigation MVP and static-resource checks")
+        print("PASS: 18 Folder Navigation MVP and static-resource checks")
     }
 }

@@ -60,7 +60,9 @@ enum StaticImageResourcePolicy {
     }
 }
 
-enum SelectedImageLoader {
+actor SelectedImageLoader {
+    private static let worker = SelectedImageLoader()
+
     private static func hasNoReadPermissionBits(_ url: URL) -> Bool {
         guard
             let attributes = try? FileManager.default.attributesOfItem(
@@ -74,7 +76,14 @@ enum SelectedImageLoader {
     }
 
     static func load(url: URL) async throws -> LoadedSelectedImage {
-        try await Task.detached(priority: .userInitiated) {
+        try await worker.decode(url: url)
+    }
+
+    // ImageIO is synchronous. Keep only one selected image decoding and let
+    // cancelled requests leave the queue before touching the file.
+    private func decode(url: URL) throws -> LoadedSelectedImage {
+        try Task.checkCancellation()
+        return try autoreleasepool {
             let didStart = url.startAccessingSecurityScopedResource()
             defer {
                 if didStart {
@@ -89,7 +98,7 @@ enum SelectedImageLoader {
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw SelectedImageLoadError.missing
             }
-            if hasNoReadPermissionBits(url) {
+            if Self.hasNoReadPermissionBits(url) {
                 throw SelectedImageLoadError.permissionDenied
             }
             do {
@@ -168,7 +177,7 @@ enum SelectedImageLoader {
                 fileSize: values?.fileSize,
                 modificationDate: values?.contentModificationDate
             )
-        }.value
+        }
     }
 }
 
