@@ -7,6 +7,31 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+
+- Cancelled obsolete image, GIF, thumbnail, and folder work during navigation.
+- Kept animated frames tied to the active image and shared thumbnail decodes
+  active while a visible row still needs them.
+- Cleared stale thumbnails when reopening folders and preferred the exact
+  selected path when hard links share a file identity.
+- Revalidated the displayed file version before Finder actions and rejected
+  same-size replacements with the original modification time.
+- Released inactive viewer models and closed superseded display measurements.
+- Ran the native integration suites with both Xcode and Command Line Tools.
+
+### Performance
+
+- Reduced peak memory during large-folder discovery and removed full-list
+  lookups from keyboard navigation in the thumbnail sidebar.
+
+### Security
+
+- Limited image decoding to supported local formats and strengthened image
+  dimension and decoded-size checks.
+- Documented the Apple system updates that address ImageIO vulnerabilities.
+
 ## [1.1.0] - 2026-08-03
 
 ### Added

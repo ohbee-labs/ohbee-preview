@@ -3,9 +3,8 @@
 Ohbee Preview is a lightweight, native macOS image viewer focused on fast
 folder browsing, keyboard-first navigation, and predictable image inspection.
 
-Release **v1.1.0** is the stable MVP. It combines folder thumbnail browsing,
-bounded animated GIF playback, safe Finder actions, keyboard and VoiceOver-ready
-semantics, native appearance accessibility, and measured large-folder hardening.
+Release **v1.1.1** improves image decoding, navigation, and file-action
+reliability. See the [v1.1.1 release notes](RELEASE_NOTES-v1.1.1.md).
 
 ## Highlights
 
@@ -242,7 +241,7 @@ ImageIO pipeline and a 64 MiB byte-cost memory cache; there is no disk cache or
 background folder indexing. Further optimization is driven by measured
 user-visible bottlenecks.
 
-The repeatable optimized benchmark uses mixed supported/unsupported files,
+The v1.1.0 baseline benchmark uses mixed supported/unsupported files,
 hidden files, subdirectories, packages, mixed case, and numeric filenames. On a
 MacBook Pro with Apple M1, 16 GB memory, macOS 26.5.2, and local internal SSD,
 measured complete discovery was approximately 121 ms for 100 entries, 154 ms for
