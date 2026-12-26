@@ -105,6 +105,18 @@ private func testFolderNavigation() async throws {
         folderURL: root,
         selectedURL: selected
     )
+    let cancelled = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await FolderNavigationService.discover(
+            folderURL: root,
+            selectedURL: selected
+        )
+    }
+    do {
+        _ = try await cancelled.value
+        throw TestFailure.expectation("Cancelled folder discovery returned a snapshot")
+    } catch is CancellationError {}
+
     try expect(result.eligibleImageCount == 3, "Filtering or duplicate prevention failed")
     guard var snapshot = result.snapshot else {
         throw TestFailure.expectation("Current image was not matched")
@@ -327,7 +339,7 @@ enum Stage2CoreCLITests {
         try await testFolderNavigation()
         try await testDelayedLatestRequestWins()
         try testViewportGeometry()
-        print("PASS: 22 Folder Navigation and thumbnail-selection core checks")
+        print("PASS: 23 Folder Navigation and thumbnail-selection core checks")
         print("PASS: 17 Image Inspection Controls geometry checks")
     }
 }

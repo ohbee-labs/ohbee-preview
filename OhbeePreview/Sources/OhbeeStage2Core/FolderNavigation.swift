@@ -167,7 +167,8 @@ public enum FolderNavigationService {
         folderURL: URL,
         selectedURL: URL
     ) async throws -> FolderNavigationResult {
-        try await Task.detached(priority: .utility) {
+        try Task.checkCancellation()
+        let work = Task.detached(priority: .utility) {
             try Task.checkCancellation()
 
             let clock = ContinuousClock()
@@ -180,47 +181,56 @@ public enum FolderNavigationService {
                 .isSymbolicLinkKey,
                 .nameKey
             ]
-            let children = try FileManager.default.contentsOfDirectory(
+            var enumerationError: Error?
+            guard let children = FileManager.default.enumerator(
                 at: folderURL,
-                includingPropertiesForKeys: Array(keys),
-                options: [.skipsHiddenFiles]
-            )
+                includingPropertiesForKeys: [],
+                options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles],
+                errorHandler: { _, error in
+                    enumerationError = error
+                    return false
+                }
+            ) else {
+                throw CocoaError(.fileReadUnknown)
+            }
 
             var entries: [NavigationEntry] = []
-            entries.reserveCapacity(children.count)
             var observedURLs: Set<URL> = []
 
-            for child in children {
+            while true {
                 try Task.checkCancellation()
-                guard SupportedImageFormat.supports(child) else { continue }
+                let hasChild = autoreleasepool {
+                    guard let child = children.nextObject() as? URL else { return false }
+                    guard
+                        SupportedImageFormat.supports(child),
+                        let values = try? child.resourceValues(forKeys: keys),
+                        values.isHidden != true,
+                        values.isPackage != true,
+                        values.isSymbolicLink != true,
+                        values.isRegularFile == true
+                    else { return true }
 
-                guard let values = try? child.resourceValues(forKeys: keys) else {
-                    continue
-                }
-                guard
-                    values.isHidden != true,
-                    values.isPackage != true,
-                    values.isSymbolicLink != true,
-                    values.isRegularFile == true
-                else {
-                    continue
-                }
-
-                let normalized = child.standardizedFileURL
-                guard observedURLs.insert(normalized).inserted else { continue }
-                entries.append(
-                    NavigationEntry(
-                        url: normalized,
+                    let entry = NavigationEntry(
+                        url: child,
                         filename: values.name ?? child.lastPathComponent,
                         fileIdentity: values.fileResourceIdentifier as? Data
                     )
-                )
+                    if observedURLs.insert(entry.url).inserted {
+                        entries.append(entry)
+                    }
+                    return true
+                }
+                guard hasChild else { break }
             }
+            if let enumerationError { throw enumerationError }
             let enumerationDuration = enumerationStart.duration(to: clock.now)
 
             try Task.checkCancellation()
             let sortingStart = clock.now
-            entries.sort(by: NaturalFilenameOrder.areInIncreasingOrder)
+            try entries.sort { lhs, rhs in
+                try Task.checkCancellation()
+                return NaturalFilenameOrder.areInIncreasingOrder(lhs, rhs)
+            }
             let sortingDuration = sortingStart.duration(to: clock.now)
 
             try Task.checkCancellation()
@@ -236,6 +246,7 @@ public enum FolderNavigationService {
             )
             let matchingDuration = matchingStart.duration(to: clock.now)
 
+            try Task.checkCancellation()
             return FolderNavigationResult(
                 snapshot: snapshot,
                 eligibleImageCount: entries.count,
@@ -243,6 +254,11 @@ public enum FolderNavigationService {
                 sortingDuration: sortingDuration,
                 matchingDuration: matchingDuration
             )
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
     }
 }

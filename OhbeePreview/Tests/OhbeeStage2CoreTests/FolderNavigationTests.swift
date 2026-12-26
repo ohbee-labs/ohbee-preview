@@ -55,6 +55,21 @@ final class FolderNavigationTests: XCTestCase {
         XCTAssertNil(snapshot.select(url: root.appendingPathComponent("missing.jpg")))
     }
 
+    func testCancelledDiscoveryThrowsCancellation() async throws {
+        let folder = FileManager.default.temporaryDirectory
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await FolderNavigationService.discover(
+                folderURL: folder,
+                selectedURL: folder.appendingPathComponent("image.jpg")
+            )
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled folder discovery returned a result")
+        } catch is CancellationError {}
+    }
+
     func testUnmatchedSelectionDoesNotCreateFolderSession() {
         let entries = [
             NavigationEntry(
