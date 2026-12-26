@@ -60,7 +60,8 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
     static let maximumDecodedFrameCost = 64 * 1_024 * 1_024
 
     func classify(url: URL) async throws -> AnimatedImageKind {
-        try await Task.detached(priority: .userInitiated) {
+        try autoreleasepool {
+            try Task.checkCancellation()
             guard url.pathExtension.lowercased() == "gif" else { return .notGIF }
             let didStart = url.startAccessingSecurityScopedResource()
             defer {
@@ -133,7 +134,7 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
                     invalidTimingCount: invalidTimingCount
                 )
             )
-        }.value
+        }
     }
 
     func decodeFrame(
@@ -141,7 +142,7 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
         descriptor: AnimatedImageDescriptor,
         index: Int
     ) async throws -> AnimatedFrame {
-        try await Task.detached(priority: .userInitiated) {
+        try autoreleasepool {
             try Task.checkCancellation()
             guard descriptor.frameDelays.indices.contains(index) else {
                 throw AnimatedImageError.frameDecodeFailed
@@ -197,7 +198,7 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
                 index: index,
                 decodedByteCost: actualCost
             )
-        }.value
+        }
     }
 
     private static func validateDimensions(width: Int, height: Int) throws {

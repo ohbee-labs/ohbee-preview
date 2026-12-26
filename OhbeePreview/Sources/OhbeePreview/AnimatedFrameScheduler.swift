@@ -50,6 +50,7 @@ actor AnimatedFrameScheduler {
     }
 
     private struct Operation {
+        let id: UUID
         let task: Task<AnimatedFrame, Error>
     }
 
@@ -69,6 +70,7 @@ actor AnimatedFrameScheduler {
         descriptor: AnimatedImageDescriptor,
         index: Int
     ) async throws -> AnimatedFrame {
+        try Task.checkCancellation()
         let key = Key(
             sessionID: sessionID,
             url: url.standardizedFileURL,
@@ -90,6 +92,7 @@ actor AnimatedFrameScheduler {
                     descriptor: descriptor,
                     index: index
                 )
+                try Task.checkCancellation()
                 await gate.release(id: operationID)
                 return frame
             } catch {
@@ -97,8 +100,12 @@ actor AnimatedFrameScheduler {
                 throw error
             }
         }
-        operations[key] = Operation(task: task)
-        defer { operations.removeValue(forKey: key) }
+        operations[key] = Operation(id: operationID, task: task)
+        defer {
+            if operations[key]?.id == operationID {
+                operations.removeValue(forKey: key)
+            }
+        }
         return try await task.value
     }
 

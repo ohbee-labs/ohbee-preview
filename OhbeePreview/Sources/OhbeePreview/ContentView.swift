@@ -40,6 +40,13 @@ struct ContentView: View {
                 destination: isVisible ? "thumbnails" : "viewport"
             )
         }
+        .onChange(of: activeImageGeneration, initial: true) { _, generation in
+            if let generation, let displayed = model.displayedImage {
+                animation.select(url: displayed.sourceURL, generation: generation)
+            } else {
+                animation.stop(reason: "selection")
+            }
+        }
         .onChange(of: model.displayedImage?.generation) { _, generation in
             guard generation != nil, let filename = model.displayedImage?.filename else { return }
             focusedArea = .viewport
@@ -99,6 +106,10 @@ struct ContentView: View {
         }
     }
 
+    private var activeImageGeneration: UInt64? {
+        model.canInspectImage ? model.displayedImage?.generation : nil
+    }
+
     private var viewerDetail: some View {
         VStack(spacing: 0) {
             viewer
@@ -115,11 +126,14 @@ struct ContentView: View {
             Color(nsColor: .windowBackgroundColor)
 
             if let displayed = model.displayedImage {
+                let animatedFrame = activeImageGeneration.flatMap {
+                    animation.presentedImage(for: $0)
+                }
                 ImageInspectionView(
-                    image: animation.presentedImage ?? displayed.image,
+                    image: animatedFrame ?? displayed.image,
                     filename: displayed.filename,
                     generation: displayed.generation,
-                    contentRevision: animation.presentationRevision,
+                    contentRevision: animatedFrame == nil ? 0 : animation.presentationRevision,
                     state: model.viewportState,
                     onEffectiveScaleChanged: model.viewportEffectiveScaleChanged,
                     onPinchScaleChanged: model.viewportPinchScaleChanged,
@@ -140,12 +154,6 @@ struct ContentView: View {
                 .accessibilityIdentifier(AccessibilityID.viewport)
                 .accessibilityLabel(displayed.filename)
                 .accessibilityValue(model.navigationPosition ?? "Single image")
-                .task(id: displayed.generation) {
-                    animation.select(
-                        url: displayed.sourceURL,
-                        generation: displayed.generation
-                    )
-                }
             } else {
                 emptyViewerState
             }

@@ -50,7 +50,6 @@ final class AnimatedImageController: ObservableObject {
 
     func select(url: URL, generation: UInt64) {
         stop(reason: "selection")
-        sessionID = UUID()
         currentURL = url.standardizedFileURL
         currentGeneration = generation
         playbackState = .classifying
@@ -62,6 +61,11 @@ final class AnimatedImageController: ObservableObject {
                 identity: identity
             )
         }
+    }
+
+    func presentedImage(for generation: UInt64) -> NSImage? {
+        guard currentGeneration == generation else { return nil }
+        return presentedImage
     }
 
     func setActive(_ active: Bool) {
@@ -95,6 +99,8 @@ final class AnimatedImageController: ObservableObject {
         playbackTask?.cancel()
         playbackTask = nil
         sessionID = UUID()
+        currentURL = nil
+        currentGeneration = nil
         Task { await scheduler.cancel(sessionID: identity) }
         Task { await store.remove(sessionID: identity) }
         presentedImage = nil
@@ -190,6 +196,10 @@ final class AnimatedImageController: ObservableObject {
                         descriptor: descriptor,
                         index: frameIndex
                     )
+                    guard isCurrent(url: url, generation: generation, identity: identity) else {
+                        Diagnostics.recordGIFStaleFrame()
+                        return
+                    }
                     await store.insert(frame, for: storeKey)
                     Diagnostics.recordGIFFrameDecode(
                         duration: decodeStarted.duration(to: clock.now)

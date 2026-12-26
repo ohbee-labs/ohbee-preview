@@ -165,6 +165,14 @@ struct AnimatedImageTests {
         let decoded = try await loader.decodeFrame(url: animatedURL, descriptor: metadata, index: 1)
         let frameDecodeDuration = frameDecodeStarted.duration(to: measurementClock.now)
         try expect(decoded.index == 1 && decoded.decodedByteCost > 0, "Frame decode")
+        let cancelledClassification = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await loader.classify(url: animatedURL)
+        }
+        do {
+            _ = try await cancelledClassification.value
+            throw TestFailure.failed("Cancelled GIF was classified")
+        } catch is CancellationError {}
 
         let shortURL = temporary.appendingPathComponent("short.gif")
         try writeGIF(at: shortURL, frames: 2, delays: [0.001, 0])
@@ -224,6 +232,19 @@ struct AnimatedImageTests {
         let schedulerLoader = FakeAnimatedLoader(kinds: [:], delay: .milliseconds(20))
         let scheduler = AnimatedFrameScheduler(loader: schedulerLoader)
         let schedulerSession = UUID()
+        let obsoleteFrame = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await scheduler.frame(
+                sessionID: schedulerSession,
+                url: animatedURL,
+                descriptor: metadata,
+                index: 0
+            )
+        }
+        do {
+            _ = try await obsoleteFrame.value
+            throw TestFailure.failed("Cancelled frame request started a decode")
+        } catch is CancellationError {}
         async let first = scheduler.frame(sessionID: schedulerSession, url: animatedURL, descriptor: metadata, index: 0)
         async let duplicate = scheduler.frame(sessionID: schedulerSession, url: animatedURL, descriptor: metadata, index: 0)
         _ = try await (first, duplicate)
@@ -311,6 +332,10 @@ struct AnimatedImageTests {
         try await waitUntil { controller.presentationRevision >= 2 }
         let playing = await MainActor.run { controller.playbackState == .playing }
         try expect(playing, "Infinite playback")
+        let frameUsesCurrentGeneration = await MainActor.run {
+            controller.presentedImage(for: 1) != nil && controller.presentedImage(for: 2) == nil
+        }
+        try expect(frameUsesCurrentGeneration, "Frame was exposed for a different image")
         await MainActor.run { controller.setActive(false) }
         let paused = await MainActor.run { controller.playbackState == .paused }
         try expect(paused, "Pause")
@@ -364,6 +389,16 @@ struct AnimatedImageTests {
         let decodeCountAfterStatic = await fake.decoded()
         try expect(decodeCountAfterStatic == staticDecodeCount, "No animation decode for static image")
 
+        await MainActor.run { controller.select(url: infiniteURL, generation: 5) }
+        try await waitUntil { controller.presentedImage(for: 5) != nil }
+        let stayedStopped = await MainActor.run {
+            controller.stop()
+            controller.setActive(false)
+            controller.setActive(true)
+            return controller.playbackState == .idle && controller.presentedImage(for: 5) == nil
+        }
+        try expect(stayedStopped, "Reactivation restarted a stopped GIF")
+
         let failing = FakeAnimatedLoader(
             kinds: [infiniteURL: .animated(descriptor(count: 2))],
             failingFrames: [0]
@@ -380,6 +415,6 @@ struct AnimatedImageTests {
         print(
             "METRIC: gifFrames=\(metadata.frameCount) pixels=\(metadata.pixelWidth)x\(metadata.pixelHeight) classification=\(classificationDuration) frameDecode=\(frameDecodeDuration) frameStoreLimitBytes=67108864 frameStoreLimitCount=8"
         )
-        print("PASS: 33 animated image pipeline checks")
+        print("PASS: 37 animated image pipeline checks")
     }
 }
