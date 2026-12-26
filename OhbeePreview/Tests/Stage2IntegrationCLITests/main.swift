@@ -334,6 +334,15 @@ enum Stage2IntegrationCLITests {
             )
         }
 
+        let abandonedAssessment = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await ParentAccessAssessor.assess(selectedURL: image2)
+        }
+        do {
+            _ = try await abandonedAssessment.value
+            throw IntegrationTestFailure.expectation("Cancelled parent assessment enumerated the folder")
+        } catch is CancellationError {}
+
         let permissionState = ImageSessionState(selectedURL: image2)
         try expect(
             permissionState.authorization == .notAssessed,
@@ -357,6 +366,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 23 Folder Navigation MVP and static-resource checks")
+        print("PASS: 24 Folder Navigation MVP and static-resource checks")
     }
 }

@@ -284,8 +284,10 @@ struct FolderAccessAssessmentFailure: Error, Sendable {
 }
 
 enum ParentAccessAssessor {
-    static func assess(selectedURL: URL) async -> ParentAccessAssessment {
-        await Task.detached(priority: .utility) {
+    static func assess(selectedURL: URL) async throws -> ParentAccessAssessment {
+        try Task.checkCancellation()
+        let probe = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
             let didStart = selectedURL.startAccessingSecurityScopedResource()
             defer {
                 if didStart {
@@ -294,11 +296,12 @@ enum ParentAccessAssessor {
             }
 
             let parent = selectedURL.deletingLastPathComponent()
+            let selection = selectedURL.standardizedFileURL
             var enumerationError: NSError?
             guard let enumerator = FileManager.default.enumerator(
                 at: parent,
                 includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsSubdirectoryDescendants],
+                options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles],
                 errorHandler: { _, error in
                     enumerationError = error as NSError
                     return false
@@ -315,17 +318,17 @@ enum ParentAccessAssessor {
                 )
             }
 
-            var observedSupportedSibling = false
             var firstSiblingFailure: NSError?
-            while let candidate = enumerator.nextObject() as? URL {
-                if candidate.standardizedFileURL == selectedURL.standardizedFileURL {
-                    continue
-                }
-                guard SupportedImageFormat.supports(candidate) else { continue }
+            while true {
+                try Task.checkCancellation()
+                guard let candidate = autoreleasepool(invoking: { enumerator.nextObject() as? URL }) else { break }
+                guard
+                    SupportedImageFormat.supports(candidate),
+                    candidate.standardizedFileURL != selection
+                else { continue }
                 do {
                     let values = try candidate.resourceValues(forKeys: [.isRegularFileKey])
                     guard values.isRegularFile == true else { continue }
-                    observedSupportedSibling = true
                     let handle = try FileHandle(forReadingFrom: candidate)
                     defer { try? handle.close() }
                     _ = try handle.read(upToCount: 1)
@@ -336,7 +339,6 @@ enum ParentAccessAssessor {
                         failure: nil
                     )
                 } catch {
-                    observedSupportedSibling = true
                     if firstSiblingFailure == nil {
                         firstSiblingFailure = error as NSError
                     }
@@ -354,7 +356,7 @@ enum ParentAccessAssessor {
                     )
                 )
             }
-            if observedSupportedSibling, let firstSiblingFailure {
+            if let firstSiblingFailure {
                 return ParentAccessAssessment(
                     parentURL: parent,
                     canEnumerate: true,
@@ -371,6 +373,11 @@ enum ParentAccessAssessor {
                 canReadRepresentativeSibling: true,
                 failure: nil
             )
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await probe.value
+        } onCancel: {
+            probe.cancel()
+        }
     }
 }

@@ -570,12 +570,12 @@ final class AppModel: ObservableObject {
                 "AutomaticParentAccessAssessment",
                 id: Diagnostics.authorizationSignposter.makeSignpostID()
             )
-            let result = await ParentAccessAssessor.assess(selectedURL: url)
+            let result = try? await ParentAccessAssessor.assess(selectedURL: url)
             Diagnostics.authorizationSignposter.endInterval(
                 "AutomaticParentAccessAssessment",
                 assessmentState
             )
-            guard currentSessionID == sessionID, !Task.isCancelled else { return }
+            guard let result, currentSessionID == sessionID, !Task.isCancelled else { return }
 
             if result.canEnumerate && result.canReadRepresentativeSibling {
                 authorization = .automaticAccessAvailable
