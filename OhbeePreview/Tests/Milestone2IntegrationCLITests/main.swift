@@ -58,6 +58,13 @@ private func waitUntil(
 enum Milestone2IntegrationCLITests {
     static func main() async throws {
         _ = NSApplication.shared
+        weak var releasedModel: AppModel?
+        do {
+            let temporaryModel = AppModel()
+            releasedModel = temporaryModel
+        }
+        try expect(releasedModel == nil, "Memory pressure source retained a released model")
+
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ohbee-milestone2-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
@@ -227,6 +234,6 @@ enum Milestone2IntegrationCLITests {
             "Inspection controls modified source metadata"
         )
 
-        print("PASS: 21 Image Inspection and thumbnail-selection integration checks")
+        print("PASS: 22 Image Inspection and thumbnail-selection integration checks")
     }
 }

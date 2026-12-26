@@ -58,8 +58,7 @@ final class AppModel: ObservableObject {
             queue: .main
         )
         source.setEventHandler {
-            Task { @MainActor [weak self] in
-                guard self != nil else { return }
+            MainActor.assumeIsolated {
                 Diagnostics.recordMemoryPressure()
             }
         }
