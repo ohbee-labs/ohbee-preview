@@ -31,11 +31,30 @@ enum ImageSourcePolicy {
     }
 }
 
+struct ImageFileVersion: Sendable, Equatable {
+    private let device: dev_t
+    private let inode: ino_t
+    private let size: off_t
+    private let changedSeconds: Int
+    private let changedNanoseconds: Int
+
+    init(url: URL) throws {
+        // Trash acts on the directory entry, which can be a symlink.
+        var metadata = stat()
+        guard lstat(url.path, &metadata) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        device = metadata.st_dev
+        inode = metadata.st_ino
+        size = metadata.st_size
+        changedSeconds = metadata.st_ctimespec.tv_sec
+        changedNanoseconds = metadata.st_ctimespec.tv_nsec
+    }
+}
+
 struct LoadedSelectedImage: @unchecked Sendable {
     let image: NSImage
-    let fileIdentity: Data?
-    let fileSize: Int?
-    let modificationDate: Date?
+    let fileVersion: ImageFileVersion?
 }
 
 enum SelectedImageLoadError: Error, Equatable {
@@ -146,6 +165,7 @@ actor SelectedImageLoader {
                 }
                 throw SelectedImageLoadError.unreadable
             }
+            let originalVersion = try? ImageFileVersion(url: url)
             guard
                 let source = CGImageSourceCreateWithURL(url as CFURL, nil)
             else {
@@ -200,18 +220,11 @@ actor SelectedImageLoader {
                 cgImage: cgImage,
                 size: NSSize(width: cgImage.width, height: cgImage.height)
             )
-            let values = try? url.resourceValues(forKeys: [
-                .fileResourceIdentifierKey,
-                .fileSizeKey,
-                .contentModificationDateKey
-            ])
-            let fileIdentity = values?.fileResourceIdentifier as? Data
+            let finalVersion = try? ImageFileVersion(url: url)
             try Task.checkCancellation()
             return LoadedSelectedImage(
                 image: image,
-                fileIdentity: fileIdentity,
-                fileSize: values?.fileSize,
-                modificationDate: values?.contentModificationDate
+                fileVersion: originalVersion == finalVersion ? originalVersion : nil
             )
         }
     }

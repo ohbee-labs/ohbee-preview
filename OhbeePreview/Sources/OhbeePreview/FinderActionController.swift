@@ -7,26 +7,20 @@ struct FinderActionTarget: Sendable, Equatable {
     let url: URL
     let filename: String
     let imageGeneration: UInt64
-    let fileIdentity: Data?
-    let fileSize: Int?
-    let modificationDate: Date?
+    let fileVersion: ImageFileVersion
 
     init(
         sessionID: UUID,
         url: URL,
         filename: String,
         imageGeneration: UInt64,
-        fileIdentity: Data?,
-        fileSize: Int?,
-        modificationDate: Date?
+        fileVersion: ImageFileVersion
     ) {
         self.sessionID = sessionID
         self.url = url.standardizedFileURL
         self.filename = filename
         self.imageGeneration = imageGeneration
-        self.fileIdentity = fileIdentity
-        self.fileSize = fileSize
-        self.modificationDate = modificationDate
+        self.fileVersion = fileVersion
     }
 }
 
@@ -91,67 +85,60 @@ struct NativeTrashConfirmation: TrashConfirming {
 
 struct NativeFinderActionService: FinderActionServicing {
     func reveal(_ target: FinderActionTarget) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            try Self.validate(target)
-        }.value
-        await MainActor.run {
+        try Task.checkCancellation()
+        try Self.validate(target)
+        try await MainActor.run {
+            try Task.checkCancellation()
             NSWorkspace.shared.activateFileViewerSelecting([target.url])
         }
     }
 
     func moveToTrash(_ target: FinderActionTarget) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            let didStart = target.url.startAccessingSecurityScopedResource()
-            defer {
-                if didStart { target.url.stopAccessingSecurityScopedResource() }
+        try Task.checkCancellation()
+        let didStart = target.url.startAccessingSecurityScopedResource()
+        defer {
+            if didStart { target.url.stopAccessingSecurityScopedResource() }
+        }
+        try Self.validate(target)
+        try Task.checkCancellation()
+        do {
+            var resultingURL: NSURL?
+            try FileManager.default.trashItem(
+                at: target.url,
+                resultingItemURL: &resultingURL
+            )
+        } catch {
+            let nsError = error as NSError
+            if nsError.domain == NSCocoaErrorDomain,
+               nsError.code == NSFileNoSuchFileError {
+                throw FinderActionError.missing
             }
-            try Task.checkCancellation()
-            try Self.validate(target)
-            do {
-                var resultingURL: NSURL?
-                try FileManager.default.trashItem(
-                    at: target.url,
-                    resultingItemURL: &resultingURL
-                )
-            } catch {
-                let nsError = error as NSError
-                if nsError.domain == NSCocoaErrorDomain,
-                   nsError.code == NSFileNoSuchFileError {
-                    throw FinderActionError.missing
-                }
-                if (nsError.domain == NSCocoaErrorDomain
-                        && nsError.code == NSFileWriteNoPermissionError)
-                    || (nsError.domain == NSPOSIXErrorDomain
-                        && (nsError.code == EACCES || nsError.code == EPERM)) {
-                    throw FinderActionError.permissionDenied
-                }
-                throw FinderActionError.trashFailed(
-                    domain: nsError.domain,
-                    code: nsError.code
-                )
+            if (nsError.domain == NSCocoaErrorDomain
+                    && nsError.code == NSFileWriteNoPermissionError)
+                || (nsError.domain == NSPOSIXErrorDomain
+                    && (nsError.code == EACCES || nsError.code == EPERM)) {
+                throw FinderActionError.permissionDenied
             }
-        }.value
+            throw FinderActionError.trashFailed(
+                domain: nsError.domain,
+                code: nsError.code
+            )
+        }
     }
 
     static func validate(_ target: FinderActionTarget) throws {
-        guard FileManager.default.fileExists(atPath: target.url.path) else {
-            throw FinderActionError.missing
+        let currentVersion: ImageFileVersion
+        do {
+            currentVersion = try ImageFileVersion(url: target.url)
+        } catch {
+            let code = (error as NSError).code
+            if code == ENOENT || code == ENOTDIR { throw FinderActionError.missing }
+            if code == EACCES || code == EPERM { throw FinderActionError.permissionDenied }
+            throw FinderActionError.targetChanged
         }
-        let values = try? target.url.resourceValues(forKeys: [
-            .fileResourceIdentifierKey,
-            .fileSizeKey,
-            .contentModificationDateKey
-        ])
-        if let expected = target.fileIdentity {
-            let actual = values?.fileResourceIdentifier as? Data
-            guard actual == expected else { throw FinderActionError.targetChanged }
-        } else {
-            guard
-                values?.fileSize == target.fileSize,
-                values?.contentModificationDate == target.modificationDate
-            else { throw FinderActionError.targetChanged }
-        }
+        guard currentVersion == target.fileVersion else { throw FinderActionError.targetChanged }
     }
+
 }
 
 @MainActor

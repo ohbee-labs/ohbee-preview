@@ -253,21 +253,21 @@ enum FinderActionCLITests {
 
         let replaced = root.appendingPathComponent("replaced.png")
         try writePNG(replaced, shade: 10)
-        let initialValues = try replaced.resourceValues(forKeys: [
-            .fileSizeKey,
-            .contentModificationDateKey
-        ])
+        let originalData = try Data(contentsOf: replaced)
+        let attributes = try FileManager.default.attributesOfItem(atPath: replaced.path)
+        let modifiedAt = try XCTUnwrap(attributes[.modificationDate] as? Date)
         let replacementTarget = FinderActionTarget(
             sessionID: UUID(),
             url: replaced,
             filename: "replaced.png",
             imageGeneration: 1,
-            fileIdentity: nil,
-            fileSize: initialValues.fileSize,
-            modificationDate: initialValues.contentModificationDate
+            fileVersion: try ImageFileVersion(url: replaced)
         )
-        try FileManager.default.removeItem(at: replaced)
-        try Data(repeating: 220, count: 257).write(to: replaced)
+        try NativeFinderActionService.validate(replacementTarget)
+        let parkedOriginal = root.appendingPathComponent("parked.png")
+        try FileManager.default.moveItem(at: replaced, to: parkedOriginal)
+        try originalData.write(to: replaced)
+        try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: replaced.path)
         do {
             try NativeFinderActionService.validate(replacementTarget)
             throw FinderTestFailure.failed("Replaced target accepted")
@@ -278,7 +278,16 @@ enum FinderActionCLITests {
             throw FinderTestFailure.failed("Missing target accepted")
         } catch FinderActionError.missing {}
 
-        print("PASS: 30 safe Finder action checks")
+        let cancelledTrash = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await NativeFinderActionService().moveToTrash(replacementTarget)
+        }
+        do {
+            try await cancelledTrash.value
+            throw FinderTestFailure.failed("Obsolete Trash request executed")
+        } catch is CancellationError {}
+
+        print("PASS: 31 safe Finder action checks")
     }
 }
 

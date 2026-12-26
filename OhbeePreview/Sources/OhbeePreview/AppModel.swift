@@ -10,9 +10,7 @@ final class AppModel: ObservableObject {
         let filename: String
         let image: NSImage
         let generation: UInt64
-        let fileIdentity: Data?
-        let fileSize: Int?
-        let modificationDate: Date?
+        let fileVersion: ImageFileVersion?
     }
 
 
@@ -242,7 +240,7 @@ final class AppModel: ObservableObject {
     }
 
     func revealCurrentInFinder() {
-        guard let target = currentFinderActionTarget else { return }
+        guard !isFinderActionPending, let target = currentFinderActionTarget else { return }
         finderActionError = nil
         isFinderActionPending = true
         let actionID = UUID()
@@ -276,7 +274,7 @@ final class AppModel: ObservableObject {
     func moveCurrentToTrash() {
         // This value is deliberately immutable. Neither confirmation nor the
         // eventual file operation reads currentURL again.
-        guard let target = currentFinderActionTarget else { return }
+        guard !isFinderActionPending, let target = currentFinderActionTarget else { return }
         finderActionError = nil
         isFinderActionPending = true
         let actionID = UUID()
@@ -505,9 +503,7 @@ final class AppModel: ObservableObject {
                 filename: url.lastPathComponent,
                 image: loaded.image,
                 generation: request.generation,
-                fileIdentity: loaded.fileIdentity,
-                fileSize: loaded.fileSize,
-                modificationDate: loaded.modificationDate
+                fileVersion: loaded.fileVersion
             )
             viewportState = ViewportState(
                 mode: .fit,
@@ -702,6 +698,7 @@ final class AppModel: ObservableObject {
         guard
             case .ready = loadState,
             let displayedImage,
+            let fileVersion = displayedImage.fileVersion,
             let currentURL,
             displayedImage.sourceURL == currentURL.standardizedFileURL
         else { return nil }
@@ -710,9 +707,7 @@ final class AppModel: ObservableObject {
             url: displayedImage.sourceURL,
             filename: displayedImage.filename,
             imageGeneration: displayedImage.generation,
-            fileIdentity: displayedImage.fileIdentity,
-            fileSize: displayedImage.fileSize,
-            modificationDate: displayedImage.modificationDate
+            fileVersion: fileVersion
         )
     }
 
@@ -722,12 +717,7 @@ final class AppModel: ObservableObject {
             return false
         }
         if let snapshot = navigationSnapshot {
-            let exists = snapshot.entries.contains { entry in
-                entry.url == target.url
-                    && (target.fileIdentity == nil
-                        || entry.fileIdentity == nil
-                        || entry.fileIdentity == target.fileIdentity)
-            }
+            let exists = snapshot.entries.contains { $0.url == target.url }
             if !exists { Diagnostics.recordStaleFinderAction() }
             return exists
         }
@@ -757,10 +747,7 @@ final class AppModel: ObservableObject {
         Diagnostics.recordThumbnailTrashEviction()
 
         if let snapshot = navigationSnapshot,
-           let removal = snapshot.removing(
-               url: target.url,
-               fileIdentity: target.fileIdentity
-           ) {
+           let removal = snapshot.removing(url: target.url) {
             navigationSnapshot = removal.selectedEntry.flatMap {
                 NavigationSnapshot(
                     entries: removal.remainingEntries,
