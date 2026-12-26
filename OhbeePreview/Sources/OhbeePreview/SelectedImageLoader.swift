@@ -6,6 +6,9 @@ import OhbeeStage2Core
 
 enum ImageSourcePolicy {
     static let gifType = "com.compuserve.gif"
+    static let maximumGIFDimension = 16_384
+    static let maximumGIFFrameCount = 10_000
+    static let maximumGIFFrameCost = 64 * 1_024 * 1_024
     private static let supportedTypes: Set<String> = [
         "public.jpeg", "public.png", "public.heic", "public.heif",
         gifType, "public.tiff"
@@ -83,26 +86,79 @@ enum SelectedImageLoadError: Error, Equatable {
     }
 }
 
-enum StaticImageResourcePolicy {
+struct StaticImageResourcePolicy {
     static let maximumDimension = 32_768
     static let maximumDecodedByteCost = 512 * 1_024 * 1_024
 
-    static func decodedByteCost(width: Int, height: Int) -> Int? {
-        guard width > 0, height > 0 else { return nil }
+    private let dimensionLimit: Int
+    private let byteLimit: Int
+
+    init(type: String) {
+        let isGIF = type == ImageSourcePolicy.gifType
+        dimensionLimit = isGIF ? ImageSourcePolicy.maximumGIFDimension : Self.maximumDimension
+        byteLimit = isGIF ? ImageSourcePolicy.maximumGIFFrameCost : Self.maximumDecodedByteCost
+    }
+
+    struct Header {
+        let width: Int
+        let height: Int
+        let bitsPerComponent: Int
+
+        init?(source: CGImageSource) {
+            guard
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+                    as? [CFString: Any],
+                let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                width > 0,
+                height > 0
+            else { return nil }
+
+            self.width = width
+            self.height = height
+            bitsPerComponent = (properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
+        }
+    }
+
+    func accepts(width: Int, height: Int, bitsPerComponent: Int) -> Bool {
+        guard width <= dimensionLimit, height <= dimensionLimit else { return false }
+        guard let cost = Self.decodedByteCost(
+            width: width,
+            height: height,
+            bitsPerComponent: bitsPerComponent
+        ) else { return false }
+        return cost <= byteLimit
+    }
+
+    func accepts(_ header: Header) -> Bool {
+        accepts(width: header.width, height: header.height, bitsPerComponent: header.bitsPerComponent)
+    }
+
+    func accepts(_ image: CGImage) -> Bool {
+        guard
+            image.width <= dimensionLimit,
+            image.height <= dimensionLimit,
+            let cost = Self.decodedByteCost(of: image)
+        else { return false }
+        return cost <= byteLimit
+    }
+
+    static func decodedByteCost(
+        width: Int,
+        height: Int,
+        bitsPerComponent: Int = 8
+    ) -> Int? {
+        guard width > 0, height > 0, (1...32).contains(bitsPerComponent) else { return nil }
+        let bytesPerPixel = ((bitsPerComponent + 7) / 8) * 4
         let (pixels, pixelOverflow) = width.multipliedReportingOverflow(by: height)
-        let (bytes, byteOverflow) = pixels.multipliedReportingOverflow(by: 4)
+        let (bytes, byteOverflow) = pixels.multipliedReportingOverflow(by: bytesPerPixel)
         guard !pixelOverflow, !byteOverflow else { return nil }
         return bytes
     }
 
-    static func accepts(width: Int, height: Int) -> Bool {
-        guard width <= maximumDimension, height <= maximumDimension else {
-            return false
-        }
-        guard let cost = decodedByteCost(width: width, height: height) else {
-            return false
-        }
-        return cost <= maximumDecodedByteCost
+    static func decodedByteCost(of image: CGImage) -> Int? {
+        let (bytes, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
+        return overflow || bytes <= 0 ? nil : bytes
     }
 }
 
@@ -177,34 +233,16 @@ actor SelectedImageLoader {
             guard ImageSourcePolicy.supports(type: type) else {
                 throw SelectedImageLoadError.unsupported
             }
-            if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-                as? [CFString: Any],
-               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-               !StaticImageResourcePolicy.accepts(width: width, height: height) {
+            guard let header = StaticImageResourcePolicy.Header(source: source) else {
+                throw SelectedImageLoadError.decodeFailed
+            }
+            let resourcePolicy = StaticImageResourcePolicy(type: type)
+            guard resourcePolicy.accepts(header) else {
                 throw SelectedImageLoadError.resourceExcessive
             }
-            if type == ImageSourcePolicy.gifType {
-                let frameCount = CGImageSourceGetCount(source)
-                guard frameCount <= 10_000 else {
-                    throw SelectedImageLoadError.resourceExcessive
-                }
-                guard
-                    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-                        as? [CFString: Any],
-                    let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-                    let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-                    width > 0,
-                    height > 0,
-                    width <= 16_384,
-                    height <= 16_384
-                else {
-                    throw SelectedImageLoadError.resourceExcessive
-                }
-                let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
-                guard !overflow, pixels <= 16_777_216 else {
-                    throw SelectedImageLoadError.resourceExcessive
-                }
+            let isGIF = type == ImageSourcePolicy.gifType
+            if isGIF, CGImageSourceGetCount(source) > ImageSourcePolicy.maximumGIFFrameCount {
+                throw SelectedImageLoadError.resourceExcessive
             }
             try Task.checkCancellation()
             guard
@@ -215,6 +253,9 @@ actor SelectedImageLoader {
                 )
             else {
                 throw SelectedImageLoadError.decodeFailed
+            }
+            guard resourcePolicy.accepts(cgImage) else {
+                throw SelectedImageLoadError.resourceExcessive
             }
             let image = NSImage(
                 cgImage: cgImage,

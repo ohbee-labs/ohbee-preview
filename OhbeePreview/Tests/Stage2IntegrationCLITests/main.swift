@@ -75,6 +75,24 @@ private func makeHEIC(at url: URL) -> Bool {
     return succeeded
 }
 
+private func makeOversizedPNG(at url: URL) throws {
+    let width = StaticImageResourcePolicy.maximumDimension + 1
+    let rowBytes = width * 4
+    guard
+        let provider = CGDataProvider(data: Data(count: rowBytes) as CFData),
+        let image = CGImage(
+            width: width, height: 1,
+            bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        ),
+        let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+    else { throw IntegrationTestFailure.expectation("Could not create wide PNG fixture") }
+    CGImageDestinationAddImage(destination, image, nil)
+    try expect(CGImageDestinationFinalize(destination), "Could not encode wide PNG fixture")
+}
+
 private actor DisplayRecorder {
     private(set) var displayedURL: URL?
     private(set) var cancellationCount = 0
@@ -243,21 +261,32 @@ enum Stage2IntegrationCLITests {
         )
         try await expectLoadError(.permissionDenied, url: denied)
 
+        let oversized = root.appendingPathComponent("wide.png")
+        try makeOversizedPNG(at: oversized)
+        try await expectLoadError(.resourceExcessive, url: oversized)
+
+        let policy = StaticImageResourcePolicy(type: "public.png")
         try expect(
-            StaticImageResourcePolicy.accepts(width: 6_000, height: 4_000),
-            "24-megapixel still was rejected by the resource policy"
+            policy.accepts(width: 6_000, height: 4_000, bitsPerComponent: 8),
+            "24-megapixel still exceeds the byte budget"
         )
         try expect(
-            !StaticImageResourcePolicy.accepts(width: 50_000, height: 10),
+            !policy.accepts(width: 50_000, height: 10, bitsPerComponent: 8),
             "Excessive image dimension was accepted"
         )
-        try expect(
-            !StaticImageResourcePolicy.accepts(width: 20_000, height: 20_000),
-            "Excessive decoded byte cost was accepted"
+        let standardCosts = StaticImageResourcePolicy.decodedByteCost(width: 10_000, height: 10_000)
+        let highDepthCosts = StaticImageResourcePolicy.decodedByteCost(
+            width: 10_000, height: 10_000, bitsPerComponent: 16
         )
         try expect(
-            StaticImageResourcePolicy.decodedByteCost(width: Int.max, height: 2) == nil,
-            "Overflowing dimension multiplication was accepted"
+            standardCosts == 400_000_000 && highDepthCosts == 800_000_000,
+            "High-bit-depth estimate did not account for wider components"
+        )
+        try expect(
+            policy.accepts(width: 10_000, height: 10_000, bitsPerComponent: 8)
+                && !policy.accepts(width: 10_000, height: 10_000, bitsPerComponent: 16)
+                && StaticImageResourcePolicy.decodedByteCost(width: Int.max, height: 2) == nil,
+            "Decoded cost accepted a budget overflow"
         )
 
         let coordinator = OpenRequestCoordinator()
@@ -328,6 +357,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 22 Folder Navigation MVP and static-resource checks")
+        print("PASS: 23 Folder Navigation MVP and static-resource checks")
     }
 }

@@ -18,7 +18,7 @@ final class ThumbnailPayload: @unchecked Sendable {
 
     init(image: CGImage) {
         self.image = image
-        cost = image.bytesPerRow * image.height
+        cost = StaticImageResourcePolicy.decodedByteCost(of: image) ?? Int.max
     }
 }
 
@@ -54,7 +54,9 @@ struct ImageIOThumbnailLoader: ThumbnailLoading {
         }
         guard
             let type = ImageSourcePolicy.recognizedType(of: source),
-            ImageSourcePolicy.supports(type: type)
+            ImageSourcePolicy.supports(type: type),
+            let header = StaticImageResourcePolicy.Header(source: source),
+            StaticImageResourcePolicy(type: type).accepts(header)
         else {
             throw ThumbnailLoadError.generationFailed
         }

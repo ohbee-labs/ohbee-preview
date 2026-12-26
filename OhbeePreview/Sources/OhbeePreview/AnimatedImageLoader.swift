@@ -54,11 +54,6 @@ protocol AnimatedImageLoading: Sendable {
 }
 
 struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
-    static let maximumFrameCount = 10_000
-    static let maximumDimension = 16_384
-    static let maximumPixelCount = 100_000_000
-    static let maximumDecodedFrameCost = 64 * 1_024 * 1_024
-
     func classify(url: URL) async throws -> AnimatedImageKind {
         try autoreleasepool {
             try Task.checkCancellation()
@@ -81,7 +76,7 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
             let count = CGImageSourceGetCount(source)
             guard count > 0 else { throw AnimatedImageError.corrupt }
             guard count > 1 else { return .singleFrameGIF }
-            guard count <= Self.maximumFrameCount else {
+            guard count <= ImageSourcePolicy.maximumGIFFrameCount else {
                 throw AnimatedImageError.excessiveFrameCount
             }
 
@@ -149,7 +144,7 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
             }
             guard
                 let cost = descriptor.decodedFrameCost,
-                cost <= Self.maximumDecodedFrameCost
+                cost <= ImageSourcePolicy.maximumGIFFrameCost
             else {
                 throw AnimatedImageError.excessiveFrameCost
             }
@@ -183,10 +178,11 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
             else {
                 throw AnimatedImageError.frameDecodeFailed
             }
-            let (actualCost, overflow) = image.bytesPerRow.multipliedReportingOverflow(
-                by: image.height
-            )
-            guard !overflow, actualCost <= Self.maximumDecodedFrameCost else {
+            try Self.validateDimensions(width: image.width, height: image.height)
+            guard
+                let actualCost = StaticImageResourcePolicy.decodedByteCost(of: image),
+                actualCost <= ImageSourcePolicy.maximumGIFFrameCost
+            else {
                 throw AnimatedImageError.excessiveFrameCost
             }
             try Task.checkCancellation()
@@ -202,15 +198,15 @@ struct ImageIOAnimatedImageLoader: AnimatedImageLoading {
     }
 
     private static func validateDimensions(width: Int, height: Int) throws {
-        guard width <= maximumDimension, height <= maximumDimension else {
-            throw AnimatedImageError.excessiveDimensions
-        }
-        let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
-        guard !overflow, pixels <= maximumPixelCount else {
-            throw AnimatedImageError.excessiveDimensions
-        }
-        let (cost, costOverflow) = pixels.multipliedReportingOverflow(by: 4)
-        guard !costOverflow, cost <= maximumDecodedFrameCost else {
+        guard width > 0, height > 0 else { throw AnimatedImageError.invalidDimensions }
+        guard
+            width <= ImageSourcePolicy.maximumGIFDimension,
+            height <= ImageSourcePolicy.maximumGIFDimension
+        else { throw AnimatedImageError.excessiveDimensions }
+        guard
+            let cost = StaticImageResourcePolicy.decodedByteCost(width: width, height: height),
+            cost <= ImageSourcePolicy.maximumGIFFrameCost
+        else {
             throw AnimatedImageError.excessiveFrameCost
         }
     }
