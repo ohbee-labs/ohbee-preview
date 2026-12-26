@@ -464,7 +464,7 @@ final class AppModel: ObservableObject {
     }
 
     private func startDecode(url: URL, sessionID: UUID, isNavigation: Bool) {
-        decodeTask?.cancel()
+        cancelDecode()
         decodeGeneration &+= 1
         let request = OpenRequest(generation: decodeGeneration, url: url)
         decodeTask = Task(priority: .userInitiated) { [weak self] in
@@ -786,7 +786,7 @@ final class AppModel: ObservableObject {
     }
 
     private func transitionAfterTrashingCurrent(to entry: NavigationEntry?) {
-        decodeTask?.cancel()
+        cancelDecode()
         displayedImage = nil
         effectiveViewportScale = 1
         viewportState = ViewportState()
@@ -808,14 +808,13 @@ final class AppModel: ObservableObject {
     }
 
     private func cancelSessionWork() {
-        decodeTask?.cancel()
+        cancelDecode()
         discoveryTask?.cancel()
         finderActionTask?.cancel()
         finderActionTask = nil
         finderActionID = nil
         isFinderActionPending = false
         trashActionTarget = nil
-        endPendingDisplayIntervals(outcome: "superseded")
     }
 
     private func endDisplayInterval(generation: UInt64, outcome: StaticString) {
@@ -829,14 +828,16 @@ final class AppModel: ObservableObject {
         )
     }
 
-    private func endPendingDisplayIntervals(outcome: StaticString) {
+    private func cancelDecode() {
+        decodeTask?.cancel()
+        decodeTask = nil
         let intervals = displayIntervals
         displayIntervals.removeAll()
         for state in intervals.values {
             Diagnostics.navigationSignposter.endInterval(
                 "SelectionToDisplay",
                 state,
-                "outcome=\(outcome)"
+                "outcome=superseded"
             )
         }
     }
