@@ -89,6 +89,23 @@ private actor FakeThumbnailLoader: ThumbnailLoading {
     }
 }
 
+private actor GatedThumbnailLoader: ThumbnailLoading {
+    private var completion: CheckedContinuation<Void, Never>?
+
+    var isWaiting: Bool { completion != nil }
+
+    func loadThumbnail(from url: URL, maximumPixelSize: Int) async throws -> ThumbnailPayload {
+        await withCheckedContinuation { completion = $0 }
+        try Task.checkCancellation()
+        return ThumbnailPayload(image: image(width: 32, height: 24))
+    }
+
+    func finish() {
+        completion?.resume()
+        completion = nil
+    }
+}
+
 @main
 @MainActor
 enum ThumbnailPipelineCLITests {
@@ -131,6 +148,42 @@ enum ThumbnailPipelineCLITests {
             duplicateSchedulerMetrics.duplicateRequests == 1,
             "Duplicate suppression was not recorded"
         )
+
+        let sharedLoader = GatedThumbnailLoader()
+        let sharedScheduler = ThumbnailScheduler(loader: sharedLoader, concurrencyLimit: 1)
+        let discardedPrefetch = Task {
+            try await sharedScheduler.thumbnail(for: keyA, priority: .nearby)
+        }
+        try await waitUntil("Prefetch did not start") { await sharedLoader.isWaiting }
+        let visibleConsumer = Task {
+            try await sharedScheduler.thumbnail(for: keyA, priority: .visible)
+        }
+        try await waitUntil("Visible row did not join prefetch") {
+            await sharedScheduler.snapshot().duplicateRequests == 1
+        }
+        discardedPrefetch.cancel()
+        await sharedLoader.finish()
+        _ = try await visibleConsumer.value
+        do {
+            _ = try await discardedPrefetch.value
+            throw ThumbnailPipelineTestFailure.expectation("Cancelled prefetch received a thumbnail")
+        } catch is CancellationError {}
+        let sharedMetrics = await sharedScheduler.snapshot()
+        try expect(sharedMetrics.duplicateRequests == 1 && sharedMetrics.cancellations == 0, "One subscriber cancelled shared work")
+
+        let abandonedLoader = FakeThumbnailLoader(delay: .seconds(2))
+        let abandonedScheduler = ThumbnailScheduler(loader: abandonedLoader, concurrencyLimit: 1)
+        let abandonedRow = Task {
+            try await abandonedScheduler.thumbnail(for: keyA, priority: .visible)
+        }
+        try await waitUntil("Abandoned row did not start") { await abandonedLoader.snapshot().active == 1 }
+        abandonedRow.cancel()
+        do {
+            _ = try await abandonedRow.value
+            throw ThumbnailPipelineTestFailure.expectation("Last subscriber did not cancel the decode")
+        } catch is CancellationError {}
+        let abandonedMetrics = await abandonedLoader.snapshot()
+        try expect(abandonedMetrics.cancellations == 1, "Unused decode kept running")
 
         let boundedLoader = FakeThumbnailLoader(delay: .milliseconds(20))
         let boundedScheduler = ThumbnailScheduler(
@@ -469,6 +522,6 @@ enum ThumbnailPipelineCLITests {
                 + "cacheCost=\(imageIOMetrics.cache.cost)"
         )
 
-        print("PASS: 35 thumbnail pipeline checks")
+        print("PASS: 39 thumbnail pipeline checks")
     }
 }

@@ -99,7 +99,6 @@ final class ThumbnailSidebarModel: ObservableObject {
             guard !visibleKeys.contains(key) else { continue }
             let operation = prefetchTasks.removeValue(forKey: key)
             operation?.cancel()
-            Task { await controller.cancel(key) }
         }
 
         for key in desired where prefetchTasks[key] == nil {
@@ -155,6 +154,9 @@ final class ThumbnailViewModel: ObservableObject {
         let generation = loadGeneration
         task = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if generation == loadGeneration { task = nil }
+            }
             do {
                 let payload = try await controller.thumbnail(
                     for: key,
@@ -170,9 +172,6 @@ final class ThumbnailViewModel: ObservableObject {
                 guard generation == loadGeneration else { return }
                 state = .failed
             }
-            if generation == loadGeneration {
-                task = nil
-            }
         }
     }
 
@@ -184,7 +183,6 @@ final class ThumbnailViewModel: ObservableObject {
         // CGImage so the controller cache remains the only bounded thumbnail
         // retention policy.
         state = .placeholder
-        Task { await controller.cancel(key) }
     }
 }
 

@@ -118,10 +118,6 @@ actor ThumbnailController {
         }
     }
 
-    func cancel(_ key: ThumbnailRequestKey) async {
-        await scheduler.cancel(key)
-    }
-
     func cancelAll() async {
         session &+= 1
         await scheduler.cancelAll()

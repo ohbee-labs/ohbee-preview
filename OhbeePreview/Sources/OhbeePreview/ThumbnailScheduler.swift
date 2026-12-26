@@ -100,10 +100,11 @@ actor ThumbnailScheduler {
         let duplicateRequests: Int
     }
 
-    private struct Operation {
+    private struct Operation: Sendable {
         let id: UUID
         let task: Task<ThumbnailPayload, Error>
         var priority: ThumbnailRequestPriority
+        var subscribers: Set<UUID>
     }
 
     private let loader: any ThumbnailLoading
@@ -124,43 +125,58 @@ actor ThumbnailScheduler {
         for key: ThumbnailRequestKey,
         priority: ThumbnailRequestPriority
     ) async throws -> ThumbnailPayload {
+        try Task.checkCancellation()
+        let subscriberID = UUID()
+        let operation: Operation
         if var existing = operations[key] {
             duplicateRequests += 1
-            if priority.rawValue > existing.priority.rawValue {
-                existing.priority = priority
-                operations[key] = existing
+            existing.subscribers.insert(subscriberID)
+            let raisesPriority = priority.rawValue > existing.priority.rawValue
+            if raisesPriority { existing.priority = priority }
+            operations[key] = existing
+            if raisesPriority {
                 await permits.raisePriority(id: existing.id, to: priority)
             }
-            return try await existing.task.value
-        }
-
-        let id = UUID()
-        let loader = self.loader
-        let permits = self.permits
-        let task = Task(priority: priority.taskPriority) {
-            do {
-                try await permits.acquire(id: id, priority: priority)
-                try Task.checkCancellation()
-                let result = try await loader.loadThumbnail(
-                    from: key.url,
-                    maximumPixelSize: key.maximumPixelSize
-                )
-                await permits.release(id: id)
-                return result
-            } catch {
-                await permits.release(id: id)
-                throw error
+            operation = existing
+        } else {
+            let id = UUID()
+            let loader = self.loader
+            let permits = self.permits
+            let task = Task(priority: priority.taskPriority) {
+                do {
+                    try await permits.acquire(id: id, priority: priority)
+                    try Task.checkCancellation()
+                    let result = try await loader.loadThumbnail(
+                        from: key.url,
+                        maximumPixelSize: key.maximumPixelSize
+                    )
+                    try Task.checkCancellation()
+                    await permits.release(id: id)
+                    return result
+                } catch {
+                    await permits.release(id: id)
+                    throw error
+                }
             }
+            operation = Operation(id: id, task: task, priority: priority, subscribers: [subscriberID])
+            operations[key] = operation
         }
-        operations[key] = Operation(id: id, task: task, priority: priority)
 
-        do {
-            let result = try await task.value
-            finish(key: key, id: id)
-            return result
-        } catch {
-            finish(key: key, id: id)
-            throw error
+        return try await withTaskCancellationHandler {
+            defer { unsubscribe(key: key, operationID: operation.id, subscriberID: subscriberID) }
+            let payload = try await operation.task.value
+            try Task.checkCancellation()
+            guard operations[key]?.id == operation.id else { throw CancellationError() }
+            return payload
+        } onCancel: {
+            Task {
+                await self.unsubscribe(
+                    key: key,
+                    operationID: operation.id,
+                    subscriberID: subscriberID,
+                    cancelWhenUnused: true
+                )
+            }
         }
     }
 
@@ -201,8 +217,26 @@ actor ThumbnailScheduler {
         )
     }
 
-    private func finish(key: ThumbnailRequestKey, id: UUID) {
-        guard operations[key]?.id == id else { return }
-        operations.removeValue(forKey: key)
+    private func unsubscribe(
+        key: ThumbnailRequestKey,
+        operationID: UUID,
+        subscriberID: UUID,
+        cancelWhenUnused: Bool = false
+    ) {
+        guard
+            var operation = operations[key],
+            operation.id == operationID,
+            operation.subscribers.remove(subscriberID) != nil
+        else { return }
+
+        if operation.subscribers.isEmpty {
+            if cancelWhenUnused {
+                cancellations += 1
+                operation.task.cancel()
+            }
+            operations.removeValue(forKey: key)
+        } else {
+            operations[key] = operation
+        }
     }
 }
