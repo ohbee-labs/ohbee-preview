@@ -38,8 +38,8 @@ struct ImageFileVersion: Sendable, Equatable {
     private let device: dev_t
     private let inode: ino_t
     private let size: off_t
-    private let changedSeconds: Int
-    private let changedNanoseconds: Int
+    private let modifiedSeconds: Int
+    private let modifiedNanoseconds: Int
 
     init(url: URL) throws {
         // Trash acts on the directory entry, which can be a symlink.
@@ -50,8 +50,9 @@ struct ImageFileVersion: Sendable, Equatable {
         device = metadata.st_dev
         inode = metadata.st_ino
         size = metadata.st_size
-        changedSeconds = metadata.st_ctimespec.tv_sec
-        changedNanoseconds = metadata.st_ctimespec.tv_nsec
+        // Metadata-only changes such as Finder tags update ctime.
+        modifiedSeconds = metadata.st_mtimespec.tv_sec
+        modifiedNanoseconds = metadata.st_mtimespec.tv_nsec
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ImageIO
 import OhbeeStage2Core
@@ -254,8 +255,8 @@ enum FinderActionCLITests {
         let replaced = root.appendingPathComponent("replaced.png")
         try writePNG(replaced, shade: 10)
         let originalData = try Data(contentsOf: replaced)
-        let attributes = try FileManager.default.attributesOfItem(atPath: replaced.path)
-        let modifiedAt = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: replaced.path)
         let replacementTarget = FinderActionTarget(
             sessionID: UUID(),
             url: replaced,
@@ -263,6 +264,12 @@ enum FinderActionCLITests {
             imageGeneration: 1,
             fileVersion: try ImageFileVersion(url: replaced)
         )
+        try NativeFinderActionService.validate(replacementTarget)
+        let tagData = Data("test tag".utf8)
+        let tagStatus = tagData.withUnsafeBytes { bytes in
+            setxattr(replaced.path, "com.ohbee.preview.test-tag", bytes.baseAddress, bytes.count, 0, 0)
+        }
+        try expect(tagStatus == 0, "Could not change fixture metadata")
         try NativeFinderActionService.validate(replacementTarget)
         let parkedOriginal = root.appendingPathComponent("parked.png")
         try FileManager.default.moveItem(at: replaced, to: parkedOriginal)
@@ -287,7 +294,7 @@ enum FinderActionCLITests {
             throw FinderTestFailure.failed("Obsolete Trash request executed")
         } catch is CancellationError {}
 
-        print("PASS: 31 safe Finder action checks")
+        print("PASS: 32 safe Finder action checks")
     }
 }
 
