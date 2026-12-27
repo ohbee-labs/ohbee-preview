@@ -56,13 +56,13 @@ actor RecordingFinderService: FinderActionServicing {
     enum Mode { case succeed, fail }
     let disposalFolder: URL
     var mode: Mode = .succeed
-    var revealed: [FinderActionTarget] = []
+    var revealed: [URL] = []
     var trashed: [FinderActionTarget] = []
 
     init(disposalFolder: URL) { self.disposalFolder = disposalFolder }
 
-    func reveal(_ target: FinderActionTarget) async throws {
-        revealed.append(target)
+    func reveal(_ url: URL) async throws {
+        revealed.append(url)
         if mode == .fail { throw FinderActionError.revealFailed }
     }
 
@@ -74,7 +74,7 @@ actor RecordingFinderService: FinderActionServicing {
     }
 
     func setMode(_ newMode: Mode) { mode = newMode }
-    func revealedTargets() -> [FinderActionTarget] { revealed }
+    func revealedURLs() -> [URL] { revealed }
     func trashedTargets() -> [FinderActionTarget] { trashed }
 }
 
@@ -137,8 +137,8 @@ enum FinderActionCLITests {
 
         model.revealCurrentInFinder()
         try await waitUntil { !model.isFinderActionPending }
-        let reveals = await service.revealedTargets()
-        try expect(reveals.count == 1 && reveals[0].url == a.standardizedFileURL, "Reveal target identity")
+        let reveals = await service.revealedURLs()
+        try expect(reveals == [a.standardizedFileURL], "Reveal target path")
 
         model.moveCurrentToTrash()
         try await waitUntil { gate.target != nil }
@@ -264,26 +264,42 @@ enum FinderActionCLITests {
             imageGeneration: 1,
             fileVersion: try ImageFileVersion(url: replaced)
         )
-        try NativeFinderActionService.validate(replacementTarget)
+        try NativeFinderActionService.validateTrash(replacementTarget)
         let tagData = Data("test tag".utf8)
         let tagStatus = tagData.withUnsafeBytes { bytes in
             setxattr(replaced.path, "com.ohbee.preview.test-tag", bytes.baseAddress, bytes.count, 0, 0)
         }
         try expect(tagStatus == 0, "Could not change fixture metadata")
-        try NativeFinderActionService.validate(replacementTarget)
+        try NativeFinderActionService.validateTrash(replacementTarget)
+        try FileManager.default.setAttributes(
+            [.modificationDate: modifiedAt.addingTimeInterval(1)], ofItemAtPath: replaced.path
+        )
+        try NativeFinderActionService.validateReveal(replaced)
+        do {
+            try NativeFinderActionService.validateTrash(replacementTarget)
+            throw FinderTestFailure.failed("Trash accepted an updated file version")
+        } catch FinderActionError.targetChanged {}
         let parkedOriginal = root.appendingPathComponent("parked.png")
         try FileManager.default.moveItem(at: replaced, to: parkedOriginal)
         try originalData.write(to: replaced)
         try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: replaced.path)
+        try NativeFinderActionService.validateReveal(replaced)
         do {
-            try NativeFinderActionService.validate(replacementTarget)
+            try NativeFinderActionService.validateTrash(replacementTarget)
             throw FinderTestFailure.failed("Replaced target accepted")
         } catch FinderActionError.targetChanged {}
         try FileManager.default.removeItem(at: replaced)
         do {
-            try NativeFinderActionService.validate(replacementTarget)
+            try NativeFinderActionService.validateTrash(replacementTarget)
             throw FinderTestFailure.failed("Missing target accepted")
         } catch FinderActionError.missing {}
+        do {
+            try NativeFinderActionService.validateReveal(replaced)
+            throw FinderTestFailure.failed("Reveal accepted a missing path")
+        } catch FinderActionError.missing {}
+        let danglingLink = root.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at: danglingLink, withDestinationURL: replaced)
+        try NativeFinderActionService.validateReveal(danglingLink)
 
         let cancelledTrash = Task {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -294,7 +310,7 @@ enum FinderActionCLITests {
             throw FinderTestFailure.failed("Obsolete Trash request executed")
         } catch is CancellationError {}
 
-        print("PASS: 32 safe Finder action checks")
+        print("PASS: 36 safe Finder action checks")
     }
 }
 

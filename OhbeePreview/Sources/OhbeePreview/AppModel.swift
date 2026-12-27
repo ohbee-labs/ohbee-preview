@@ -100,7 +100,7 @@ final class AppModel: ObservableObject {
     }
 
     var canRevealCurrentFile: Bool {
-        currentFinderActionTarget != nil && !isFinderActionPending
+        committedImageForFinderActions != nil && !isFinderActionPending
     }
 
     var canMoveCurrentFileToTrash: Bool {
@@ -245,7 +245,7 @@ final class AppModel: ObservableObject {
     }
 
     func revealCurrentInFinder() {
-        guard !isFinderActionPending, let target = currentFinderActionTarget else { return }
+        guard !isFinderActionPending, let url = committedImageForFinderActions?.sourceURL else { return }
         finderActionError = nil
         isFinderActionPending = true
         let actionID = UUID()
@@ -261,7 +261,7 @@ final class AppModel: ObservableObject {
                 }
             }
             do {
-                try await finderActions.reveal(target)
+                try await finderActions.reveal(url)
                 Diagnostics.recordRevealSucceeded(
                     duration: started.duration(to: .now)
                 )
@@ -699,13 +699,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var currentFinderActionTarget: FinderActionTarget? {
+    private var committedImageForFinderActions: DisplayedImage? {
         guard
             case .ready = loadState,
             let displayedImage,
-            let fileVersion = displayedImage.fileVersion,
             let currentURL,
             displayedImage.sourceURL == currentURL.standardizedFileURL
+        else { return nil }
+        return displayedImage
+    }
+
+    private var currentFinderActionTarget: FinderActionTarget? {
+        guard
+            let displayedImage = committedImageForFinderActions,
+            let fileVersion = displayedImage.fileVersion
         else { return nil }
         return FinderActionTarget(
             sessionID: currentSessionID,

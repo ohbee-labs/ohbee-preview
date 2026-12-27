@@ -48,7 +48,7 @@ enum FinderActionError: Error, Equatable {
 }
 
 protocol FinderActionServicing: Sendable {
-    func reveal(_ target: FinderActionTarget) async throws
+    func reveal(_ url: URL) async throws
     func moveToTrash(_ target: FinderActionTarget) async throws
 }
 
@@ -84,12 +84,16 @@ struct NativeTrashConfirmation: TrashConfirming {
 }
 
 struct NativeFinderActionService: FinderActionServicing {
-    func reveal(_ target: FinderActionTarget) async throws {
+    func reveal(_ url: URL) async throws {
         try Task.checkCancellation()
-        try Self.validate(target)
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer {
+            if didStart { url.stopAccessingSecurityScopedResource() }
+        }
+        try Self.validateReveal(url)
         try await MainActor.run {
             try Task.checkCancellation()
-            NSWorkspace.shared.activateFileViewerSelecting([target.url])
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
 
@@ -99,7 +103,7 @@ struct NativeFinderActionService: FinderActionServicing {
         defer {
             if didStart { target.url.stopAccessingSecurityScopedResource() }
         }
-        try Self.validate(target)
+        try Self.validateTrash(target)
         try Task.checkCancellation()
         do {
             var resultingURL: NSURL?
@@ -126,7 +130,17 @@ struct NativeFinderActionService: FinderActionServicing {
         }
     }
 
-    static func validate(_ target: FinderActionTarget) throws {
+    static func validateReveal(_ url: URL) throws {
+        // Finder selects the directory entry even if a symlink's target is gone.
+        var metadata = stat()
+        guard lstat(url.path, &metadata) == 0 else {
+            let code = errno
+            if code == ENOENT || code == ENOTDIR { throw FinderActionError.missing }
+            throw FinderActionError.revealFailed
+        }
+    }
+
+    static func validateTrash(_ target: FinderActionTarget) throws {
         let currentVersion: ImageFileVersion
         do {
             currentVersion = try ImageFileVersion(url: target.url)
@@ -159,8 +173,8 @@ final class FinderActionController {
         self.confirmation = confirmation
     }
 
-    func reveal(_ target: FinderActionTarget) async throws {
-        try await service.reveal(target)
+    func reveal(_ url: URL) async throws {
+        try await service.reveal(url)
     }
 
     func confirmAndTrash(
