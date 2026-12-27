@@ -3,8 +3,8 @@
 Ohbee Preview is a lightweight, native macOS image viewer focused on fast
 folder browsing, keyboard-first navigation, and predictable image inspection.
 
-Release **v1.1.1** improves image decoding, navigation, and file-action
-reliability. See the [v1.1.1 release notes](RELEASE_NOTES-v1.1.1.md).
+Release **v1.1.2** fixes image loading and Finder action problems introduced in
+v1.1.1. See the [v1.1.2 release notes](RELEASE_NOTES-v1.1.2.md).
 
 ## Highlights
 

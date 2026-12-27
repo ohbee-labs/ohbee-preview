@@ -7,6 +7,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-27
+
+### Fixed
+
+- Kept a second decode slot available so one stalled image read no longer blocks
+  the next selected image.
+- Allowed Move to Trash after metadata-only changes such as Finder tags while
+  still rejecting edited or replaced files.
+- Allowed Reveal in Finder whenever the displayed path still exists.
+- Estimated decoded size from the actual channel count for grayscale and opaque
+  16-bit RGB TIFF and PNG images, so valid large images are no longer rejected.
+- Accepted HEIC image sequences and displayed their first image.
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixed
