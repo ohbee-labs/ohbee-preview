@@ -402,19 +402,19 @@ enum ThumbnailPipelineCLITests {
             "ImageIO thumbnail did not honor EXIF orientation"
         )
 
-        let grayTIFF = URL(fileURLWithPath: #filePath)
+        let fixtures = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/gray16-9000.tiff")
-        let grayThumbnail = try await ImageIOThumbnailLoader().loadThumbnail(
-            from: grayTIFF,
-            maximumPixelSize: 120
-        )
-        try expect(grayThumbnail.image.width == 120, "16-bit grayscale TIFF thumbnail failed")
+            .appendingPathComponent("Fixtures", isDirectory: true)
+        for name in ["gray16-9000.tiff", "rgb16-9000.tiff", "rgb16-9000.png"] {
+            let thumbnail = try await ImageIOThumbnailLoader().loadThumbnail(
+                from: fixtures.appendingPathComponent(name),
+                maximumPixelSize: 120
+            )
+            try expect(thumbnail.image.width == 120, "Incorrect thumbnail size for \(name)")
+        }
 
         if (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains("public.heics") == true {
-            let sequenceURL = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Fixtures/two-frame.heic")
+            let sequenceURL = fixtures.appendingPathComponent("two-frame.heic")
             let sequenceThumbnail = try await ImageIOThumbnailLoader().loadThumbnail(
                 from: sequenceURL,
                 maximumPixelSize: 32

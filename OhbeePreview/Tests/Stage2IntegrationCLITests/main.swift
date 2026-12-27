@@ -296,17 +296,28 @@ enum Stage2IntegrationCLITests {
         try makeOversizedPNG(at: oversized)
         try await expectLoadError(.resourceExcessive, url: oversized)
 
-        // Solid synthetic fixture whose four-channel estimate exceeds 512 MiB.
-        let grayTIFF = URL(fileURLWithPath: #filePath)
+        let fixtures = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/gray16-9000.tiff")
-        let gray = try await SelectedImageLoader.load(url: grayTIFF)
-        try expect(gray.image.size == NSSize(width: 9_000, height: 9_000), "16-bit grayscale TIFF failed to load")
+            .appendingPathComponent("Fixtures", isDirectory: true)
+        // These solid synthetic images fit the budget without color padding.
+        for name in ["gray16-9000.tiff", "rgb16-9000.tiff", "rgb16-9000.png"] {
+            let loaded = try await SelectedImageLoader.load(url: fixtures.appendingPathComponent(name))
+            try expect(
+                loaded.image.size == NSSize(width: 9_000, height: 9_000),
+                "Incorrect decoded size for \(name)"
+            )
+        }
+        for name in ["rgb8.png", "rgb16-alpha.png"] {
+            let url = fixtures.appendingPathComponent(name)
+            guard
+                let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                let header = StaticImageResourcePolicy.Header(source: source)
+            else { throw IntegrationTestFailure.expectation("Invalid PNG fixture \(name)") }
+            try expect(header.packedComponents == nil, "Four-component budget was reduced for \(name)")
+        }
 
         if (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains("public.heics") == true {
-            let sequenceURL = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Fixtures/two-frame.heic")
+            let sequenceURL = fixtures.appendingPathComponent("two-frame.heic")
             guard
                 let source = CGImageSourceCreateWithURL(sequenceURL as CFURL, nil),
                 CGImageSourceGetType(source) as String? == "public.heics",

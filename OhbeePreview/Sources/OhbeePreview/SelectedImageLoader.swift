@@ -94,7 +94,7 @@ struct StaticImageResourcePolicy {
 
     private let dimensionLimit: Int
     private let byteLimit: Int
-    private let preservesGrayscale: Bool
+    private let supportsPackedComponents: Bool
 
     init(type: String) {
         let isGIF = type == ImageSourcePolicy.gifType
@@ -102,14 +102,14 @@ struct StaticImageResourcePolicy {
         byteLimit = isGIF ? ImageSourcePolicy.maximumGIFFrameCost : Self.maximumDecodedByteCost
         // Keep the conservative color estimate for formats that can expand
         // source components into a color pixel during decode.
-        preservesGrayscale = type == "public.tiff" || type == "public.png"
+        supportsPackedComponents = type == "public.tiff" || type == "public.png"
     }
 
     struct Header {
         let width: Int
         let height: Int
         let bitsPerComponent: Int
-        let grayscaleComponents: Int?
+        let packedComponents: Int?
 
         init?(source: CGImageSource) {
             guard
@@ -124,10 +124,16 @@ struct StaticImageResourcePolicy {
             self.width = width
             self.height = height
             bitsPerComponent = (properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
-            if properties[kCGImagePropertyColorModel] as? String == kCGImagePropertyColorModelGray as String {
-                grayscaleComponents = (properties[kCGImagePropertyHasAlpha] as? Bool) == true ? 2 : 1
+            let colorModel = properties[kCGImagePropertyColorModel] as? String
+            let hasAlpha = (properties[kCGImagePropertyHasAlpha] as? Bool) == true
+            if colorModel == kCGImagePropertyColorModelGray as String {
+                packedComponents = hasAlpha ? 2 : 1
+            } else if colorModel == kCGImagePropertyColorModelRGB as String,
+                      bitsPerComponent == 16, !hasAlpha {
+                // ImageIO uses three 16-bit samples for opaque RGB TIFF and PNG.
+                packedComponents = 3
             } else {
-                grayscaleComponents = nil
+                packedComponents = nil
             }
         }
     }
@@ -144,7 +150,7 @@ struct StaticImageResourcePolicy {
     }
 
     func accepts(_ header: Header) -> Bool {
-        let components = preservesGrayscale ? header.grayscaleComponents ?? 4 : 4
+        let components = supportsPackedComponents ? header.packedComponents ?? 4 : 4
         return accepts(
             width: header.width,
             height: header.height,
