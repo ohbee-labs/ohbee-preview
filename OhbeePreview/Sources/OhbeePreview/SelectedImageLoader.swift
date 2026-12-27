@@ -94,17 +94,22 @@ struct StaticImageResourcePolicy {
 
     private let dimensionLimit: Int
     private let byteLimit: Int
+    private let preservesGrayscale: Bool
 
     init(type: String) {
         let isGIF = type == ImageSourcePolicy.gifType
         dimensionLimit = isGIF ? ImageSourcePolicy.maximumGIFDimension : Self.maximumDimension
         byteLimit = isGIF ? ImageSourcePolicy.maximumGIFFrameCost : Self.maximumDecodedByteCost
+        // Keep the conservative color estimate for formats that can expand
+        // source components into a color pixel during decode.
+        preservesGrayscale = type == "public.tiff" || type == "public.png"
     }
 
     struct Header {
         let width: Int
         let height: Int
         let bitsPerComponent: Int
+        let grayscaleComponents: Int?
 
         init?(source: CGImageSource) {
             guard
@@ -119,21 +124,33 @@ struct StaticImageResourcePolicy {
             self.width = width
             self.height = height
             bitsPerComponent = (properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
+            if properties[kCGImagePropertyColorModel] as? String == kCGImagePropertyColorModelGray as String {
+                grayscaleComponents = (properties[kCGImagePropertyHasAlpha] as? Bool) == true ? 2 : 1
+            } else {
+                grayscaleComponents = nil
+            }
         }
     }
 
-    func accepts(width: Int, height: Int, bitsPerComponent: Int) -> Bool {
+    func accepts(width: Int, height: Int, bitsPerComponent: Int, components: Int = 4) -> Bool {
         guard width <= dimensionLimit, height <= dimensionLimit else { return false }
         guard let cost = Self.decodedByteCost(
             width: width,
             height: height,
-            bitsPerComponent: bitsPerComponent
+            bitsPerComponent: bitsPerComponent,
+            components: components
         ) else { return false }
         return cost <= byteLimit
     }
 
     func accepts(_ header: Header) -> Bool {
-        accepts(width: header.width, height: header.height, bitsPerComponent: header.bitsPerComponent)
+        let components = preservesGrayscale ? header.grayscaleComponents ?? 4 : 4
+        return accepts(
+            width: header.width,
+            height: header.height,
+            bitsPerComponent: header.bitsPerComponent,
+            components: components
+        )
     }
 
     func accepts(_ image: CGImage) -> Bool {
@@ -148,10 +165,14 @@ struct StaticImageResourcePolicy {
     static func decodedByteCost(
         width: Int,
         height: Int,
-        bitsPerComponent: Int = 8
+        bitsPerComponent: Int = 8,
+        components: Int = 4
     ) -> Int? {
-        guard width > 0, height > 0, (1...32).contains(bitsPerComponent) else { return nil }
-        let bytesPerPixel = ((bitsPerComponent + 7) / 8) * 4
+        guard
+            width > 0, height > 0,
+            (1...32).contains(bitsPerComponent), (1...4).contains(components)
+        else { return nil }
+        let bytesPerPixel = ((bitsPerComponent + 7) / 8) * components
         let (pixels, pixelOverflow) = width.multipliedReportingOverflow(by: height)
         let (bytes, byteOverflow) = pixels.multipliedReportingOverflow(by: bytesPerPixel)
         guard !pixelOverflow, !byteOverflow else { return nil }

@@ -402,6 +402,15 @@ enum ThumbnailPipelineCLITests {
             "ImageIO thumbnail did not honor EXIF orientation"
         )
 
+        let grayTIFF = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/gray16-9000.tiff")
+        let grayThumbnail = try await ImageIOThumbnailLoader().loadThumbnail(
+            from: grayTIFF,
+            maximumPixelSize: 120
+        )
+        try expect(grayThumbnail.image.width == 120, "16-bit grayscale TIFF thumbnail failed")
+
         let corruptURL = fixtureDirectory.appendingPathComponent("corrupt.jpg")
         try Data("not an image".utf8).write(to: corruptURL)
         do {
@@ -537,6 +546,6 @@ enum ThumbnailPipelineCLITests {
                 + "cacheCost=\(imageIOMetrics.cache.cost)"
         )
 
-        print("PASS: 41 thumbnail pipeline checks")
+        print("PASS: 42 thumbnail pipeline checks")
     }
 }

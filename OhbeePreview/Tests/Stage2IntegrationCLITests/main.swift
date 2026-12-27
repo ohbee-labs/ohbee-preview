@@ -296,6 +296,13 @@ enum Stage2IntegrationCLITests {
         try makeOversizedPNG(at: oversized)
         try await expectLoadError(.resourceExcessive, url: oversized)
 
+        // Solid synthetic fixture whose four-channel estimate exceeds 512 MiB.
+        let grayTIFF = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/gray16-9000.tiff")
+        let gray = try await SelectedImageLoader.load(url: grayTIFF)
+        try expect(gray.image.size == NSSize(width: 9_000, height: 9_000), "16-bit grayscale TIFF failed to load")
+
         let policy = StaticImageResourcePolicy(type: "public.png")
         try expect(
             policy.accepts(width: 6_000, height: 4_000, bitsPerComponent: 8),
@@ -397,6 +404,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 25 Folder Navigation MVP and static-resource checks")
+        print("PASS: 26 Folder Navigation MVP and static-resource checks")
     }
 }
