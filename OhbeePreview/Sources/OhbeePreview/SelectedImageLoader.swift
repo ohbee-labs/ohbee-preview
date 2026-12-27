@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import ImageIO
 import OhbeeStage2Core
+import os
 
 enum ImageSourcePolicy {
     static let gifType = "com.compuserve.gif"
@@ -163,8 +164,54 @@ struct StaticImageResourcePolicy {
     }
 }
 
-actor SelectedImageLoader {
-    private static let worker = SelectedImageLoader()
+final class SelectedImageDecodeQueue: Sendable {
+    private let workers: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.ohbee.preview.selected-image"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
+
+    // Blocking file I/O occupies one slot until it returns, even if cancelled.
+    func run<Value: Sendable>(
+        _ work: @escaping @Sendable (_ checkCancellation: () throws -> Void) throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        let result = OSAllocatedUnfairLock<Result<Value, Error>?>(initialState: nil)
+        let operation = BlockOperation()
+        operation.addExecutionBlock { [weak operation] in
+            guard let operation else { return }
+            let checkCancellation = {
+                if operation.isCancelled { throw CancellationError() }
+            }
+            let outcome = Result {
+                try checkCancellation()
+                let value = try work(checkCancellation)
+                try checkCancellation()
+                return value
+            }
+            result.withLock { $0 = outcome }
+        }
+
+        let value: Value = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                operation.completionBlock = {
+                    let outcome = result.withLock { $0 } ?? .failure(CancellationError())
+                    continuation.resume(with: outcome)
+                }
+                workers.addOperation(operation)
+            }
+        } onCancel: {
+            operation.cancel()
+        }
+        try Task.checkCancellation()
+        return value
+    }
+}
+
+enum SelectedImageLoader {
+    private static let decodeQueue = SelectedImageDecodeQueue()
 
     private static func hasNoReadPermissionBits(_ url: URL) -> Bool {
         guard
@@ -179,14 +226,16 @@ actor SelectedImageLoader {
     }
 
     static func load(url: URL) async throws -> LoadedSelectedImage {
-        try await worker.decode(url: url)
+        try await decodeQueue.run { checkCancellation in
+            try decode(url: url, checkCancellation: checkCancellation)
+        }
     }
 
-    // ImageIO is synchronous. Keep only one selected image decoding and let
-    // cancelled requests leave the queue before touching the file.
-    private func decode(url: URL) throws -> LoadedSelectedImage {
-        try Task.checkCancellation()
-        return try autoreleasepool {
+    private static func decode(
+        url: URL,
+        checkCancellation: () throws -> Void
+    ) throws -> LoadedSelectedImage {
+        try autoreleasepool {
             let didStart = url.startAccessingSecurityScopedResource()
             defer {
                 if didStart {
@@ -194,7 +243,7 @@ actor SelectedImageLoader {
                 }
             }
 
-            try Task.checkCancellation()
+            try checkCancellation()
             guard SupportedImageFormat.supports(url) else {
                 throw SelectedImageLoadError.unsupported
             }
@@ -222,6 +271,7 @@ actor SelectedImageLoader {
                 }
                 throw SelectedImageLoadError.unreadable
             }
+            try checkCancellation()
             let originalVersion = try? ImageFileVersion(url: url)
             guard
                 let source = CGImageSourceCreateWithURL(url as CFURL, nil)
@@ -245,7 +295,7 @@ actor SelectedImageLoader {
             if isGIF, CGImageSourceGetCount(source) > ImageSourcePolicy.maximumGIFFrameCount {
                 throw SelectedImageLoadError.resourceExcessive
             }
-            try Task.checkCancellation()
+            try checkCancellation()
             guard
                 let cgImage = CGImageSourceCreateImageAtIndex(
                     source,
@@ -263,7 +313,7 @@ actor SelectedImageLoader {
                 size: NSSize(width: cgImage.width, height: cgImage.height)
             )
             let finalVersion = try? ImageFileVersion(url: url)
-            try Task.checkCancellation()
+            try checkCancellation()
             return LoadedSelectedImage(
                 image: image,
                 fileVersion: originalVersion == finalVersion ? originalVersion : nil

@@ -147,9 +147,40 @@ private func expectLoadError(
     }
 }
 
+private func testDecodeCanPassBlockedRequest() async throws {
+    let queue = SelectedImageDecodeQueue()
+    let (started, signalStarted) = AsyncStream<Void>.makeStream()
+    let releaseBlockedDecode = DispatchSemaphore(value: 0)
+    let blocked = Task {
+        try await queue.run { checkCancellation in
+            signalStarted.yield(())
+            signalStarted.finish()
+            guard releaseBlockedDecode.wait(timeout: .now() + 5) == .success else {
+                throw IntegrationTestFailure.expectation("Latest decode waited for a blocked request")
+            }
+            try checkCancellation()
+        }
+    }
+    for await _ in started { break }
+    blocked.cancel()
+    do {
+        let latest = try await queue.run { _ in 42 }
+        try expect(latest == 42, "The latest decode did not complete")
+    } catch {
+        releaseBlockedDecode.signal()
+        throw error
+    }
+    releaseBlockedDecode.signal()
+    do {
+        try await blocked.value
+        throw IntegrationTestFailure.expectation("Cancelled decode published a result")
+    } catch is CancellationError {}
+}
+
 @main
 enum Stage2IntegrationCLITests {
     static func main() async throws {
+        try await testDecodeCanPassBlockedRequest()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ohbee-milestone1-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
@@ -366,6 +397,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 24 Folder Navigation MVP and static-resource checks")
+        print("PASS: 25 Folder Navigation MVP and static-resource checks")
     }
 }
