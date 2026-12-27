@@ -93,7 +93,7 @@ release limitations. APNG, animated WebP, video, and Live Photos are unsupported
 |---|---|
 | JPEG | `.jpg`, `.jpeg`, `.jpe` |
 | PNG | `.png` |
-| HEIC / HEIF | `.heic`, `.heif` |
+| HEIC / HEIF | `.heic`, `.heif` (first image for HEIC sequences) |
 | GIF | `.gif` (animated on the current development branch; first-frame-only in v1.0.2) |
 | TIFF | `.tif`, `.tiff` |
 

@@ -411,6 +411,17 @@ enum ThumbnailPipelineCLITests {
         )
         try expect(grayThumbnail.image.width == 120, "16-bit grayscale TIFF thumbnail failed")
 
+        if (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains("public.heics") == true {
+            let sequenceURL = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/two-frame.heic")
+            let sequenceThumbnail = try await ImageIOThumbnailLoader().loadThumbnail(
+                from: sequenceURL,
+                maximumPixelSize: 32
+            )
+            try expect(sequenceThumbnail.image.width == 32, "HEIC sequence thumbnail failed")
+        }
+
         let corruptURL = fixtureDirectory.appendingPathComponent("corrupt.jpg")
         try Data("not an image".utf8).write(to: corruptURL)
         do {
@@ -546,6 +557,6 @@ enum ThumbnailPipelineCLITests {
                 + "cacheCost=\(imageIOMetrics.cache.cost)"
         )
 
-        print("PASS: 42 thumbnail pipeline checks")
+        print("PASS: Thumbnail pipeline checks")
     }
 }

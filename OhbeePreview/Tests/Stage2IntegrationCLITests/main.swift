@@ -303,6 +303,21 @@ enum Stage2IntegrationCLITests {
         let gray = try await SelectedImageLoader.load(url: grayTIFF)
         try expect(gray.image.size == NSSize(width: 9_000, height: 9_000), "16-bit grayscale TIFF failed to load")
 
+        if (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains("public.heics") == true {
+            let sequenceURL = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/two-frame.heic")
+            guard
+                let source = CGImageSourceCreateWithURL(sequenceURL as CFURL, nil),
+                CGImageSourceGetType(source) as String? == "public.heics",
+                CGImageSourceGetCount(source) == 2
+            else { throw IntegrationTestFailure.expectation("Invalid HEIC sequence fixture") }
+            let sequence = try await SelectedImageLoader.load(url: sequenceURL)
+            try expect(sequence.image.size == NSSize(width: 64, height: 64), "HEIC sequence failed to load")
+        } else {
+            print("SKIP: HEIC sequence fixture; system ImageIO decoder unavailable")
+        }
+
         let policy = StaticImageResourcePolicy(type: "public.png")
         try expect(
             policy.accepts(width: 6_000, height: 4_000, bitsPerComponent: 8),
@@ -404,6 +419,6 @@ enum Stage2IntegrationCLITests {
             eligible=\(discovered.eligibleImageCount)
             """
         )
-        print("PASS: 26 Folder Navigation MVP and static-resource checks")
+        print("PASS: Folder Navigation MVP and static-resource checks")
     }
 }

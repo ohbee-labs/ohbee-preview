@@ -11,7 +11,7 @@ enum ImageSourcePolicy {
     static let maximumGIFFrameCount = 10_000
     static let maximumGIFFrameCost = 64 * 1_024 * 1_024
     private static let supportedTypes: Set<String> = [
-        "public.jpeg", "public.png", "public.heic", "public.heif",
+        "public.jpeg", "public.png", "public.heic", "public.heif", "public.heics",
         gifType, "public.tiff"
     ]
 
